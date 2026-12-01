@@ -177,14 +177,30 @@ def attach_recruiting(app, store, user, flat, application_result):
     @app.get('/api/conversations')
     def conversations(current=Depends(user)):
         if current['role'] not in {'employer','student'}:raise HTTPException(403,'当前身份没有消息权限')
+        stage_rank={'offer':4,'hired':5,'interview':3,'reviewing':2,'new':1,'rejected':0}
         result=[]
         for item in store.list('conversation'):
             people=item['data']['participants']
             if current['id'] not in people:continue
             other=account(next(i for i in people if i!=current['id']))
+            emp=current['id'] if current['role']=='employer' else other['id']
+            sid=other['id'] if other['role']=='student' else current['id']
+            apps=active_applications(emp,sid)
+            primary_app=max(apps,key=lambda a:(stage_rank.get(a['data'].get('stage','new'),1),bool(a['data'].get('sandbox_telemetry')),a['updated'])) if apps else None
+            job_item=store.get(primary_app['data']['job_id'],'job') if primary_app else None
+            telemetry=(primary_app['data'].get('sandbox_telemetry') or {}) if primary_app else {}
             messages=[m for m in store.list('direct_message',item['id'])]
             last=messages[0]['data'] if messages else {}
-            result.append({'id':item['id'],'other':other,'last_text':last.get('text','开始沟通岗位与发展方向'),'updated':messages[0]['created'] if messages else item['created']})
+            result.append({
+                'id':item['id'],
+                'other':other,
+                'last_text':last.get('text','开始沟通岗位与发展方向'),
+                'updated':messages[0]['created'] if messages else item['created'],
+                'job_title':job_item['data'].get('title','') if job_item else '',
+                'stage':primary_app['data'].get('stage','new') if primary_app else '',
+                'persona_tag':telemetry.get('verdict_tag',''),
+                'message_count':len(messages),
+            })
         return sorted(result,key=lambda x:x['updated'],reverse=True)
 
     @app.get('/api/conversations/{ident}/messages')

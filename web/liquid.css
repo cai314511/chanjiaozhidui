@@ -44,4 +44,196 @@ th{background:#b5d1bb88;color:#263f34;font-size:14px}td{font-size:14px;border-co
 @keyframes water-reflect{to{transform:rotate(15deg) translate(-5px,4px);border-right-width:7px}}
 @keyframes water-wobble{0%,100%{border-radius:46% 54% 56% 44% / 43% 46% 54% 57%;translate:0 -9px;rotate:-5deg}35%{border-radius:55% 45% 45% 55% / 54% 42% 58% 46%;translate:6px 6px;rotate:4deg}70%{border-radius:42% 58% 54% 46% / 50% 58% 42% 50%;translate:-5px 0;rotate:1deg}}
 @media(max-width:740px){.main{padding:0 14px 75px}.panel{padding:18px}.voice-dialog .interview-layout{grid-template-columns:1fr}.droplet-stage{min-height:230px}.droplet{width:150px;height:160px}.voice-messages{height:180px}.hero h1{font-size:28px}.topbar-right .btn{font-size:13px}.voice-dialog{padding:18px}.field textarea{min-height:95px}}
+
+/* Apple 半透明液态玻璃统一材质：覆盖三端全部输入框、文本框、下拉框、选项卡与交互表面，清除所有原生黑白边框。 */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
+textarea,
+select{
+  -webkit-appearance:none;
+  appearance:none;
+  background:linear-gradient(145deg,rgba(255,254,248,.68),rgba(235,246,240,.5) 58%,rgba(234,219,184,.34));
+  backdrop-filter:blur(18px) saturate(1.35);
+  -webkit-backdrop-filter:blur(18px) saturate(1.35);
+  border:1px solid rgba(255,255,255,.78);
+  border-radius:15px;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.94),inset 0 -1px 2px rgba(22,93,88,.07),0 6px 20px rgba(20,62,54,.07);
+  color:var(--ink);
+  padding:11px 14px;
+  line-height:1.6;
+  transition:border-color .22s ease,box-shadow .24s ease,background .24s ease,transform .2s ease;
+}
+select{
+  padding-right:34px;
+  background-image:linear-gradient(145deg,rgba(255,254,248,.7),rgba(235,246,240,.52) 58%,rgba(234,219,184,.34)),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23235347' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat,no-repeat;
+  background-position:0 0,right 12px center;
+  background-size:100% 100%,13px 13px;
+}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):hover,
+textarea:hover,
+select:hover{
+  border-color:rgba(255,255,255,.95);
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.98),0 10px 26px rgba(20,62,54,.11);
+}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):focus,
+textarea:focus,
+select:focus{
+  outline:none;
+  border-color:rgba(43,129,114,.62);
+  background:linear-gradient(145deg,rgba(255,255,251,.84),rgba(240,250,245,.68) 62%,rgba(241,230,203,.46));
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.98),0 0 0 3px rgba(43,129,114,.18),0 12px 28px rgba(20,62,54,.12);
+}
+#command-panel input{background:transparent;border:0;box-shadow:none;backdrop-filter:none;border-radius:0;padding:15px 0}
+#command-panel input:focus{background:transparent;box-shadow:none}
+.field input,.field select,.field textarea,input.control,select.control,td input,td select{
+  background:linear-gradient(145deg,rgba(255,254,248,.68),rgba(235,246,240,.5) 58%,rgba(234,219,184,.34));
+  border:1px solid rgba(255,255,255,.78);
+  border-radius:14px;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.92),0 5px 16px rgba(20,62,54,.06);
+}
+td input,td select{padding:7px 10px;border-radius:11px}
+
+/* 选项卡与液态玻璃容器：统一消除生硬分割线与纯色框，加入光标移动高光反射 */
+.auth-tabs,.demo-roles,.agent-mode-tabs{
+  position:relative;
+  display:inline-flex;
+  gap:6px;
+  padding:5px;
+  border:1px solid rgba(255,255,255,.78);
+  border-radius:18px;
+  background:linear-gradient(135deg,rgba(255,254,248,.62),rgba(230,243,236,.44) 65%,rgba(232,216,180,.3));
+  backdrop-filter:blur(20px) saturate(1.3);
+  -webkit-backdrop-filter:blur(20px) saturate(1.3);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.92),0 8px 24px rgba(20,62,54,.08);
+}
+.auth-tabs{display:flex;border-bottom:1px solid rgba(255,255,255,.78);margin:16px 0}
+.auth-tabs button{flex:1;border-radius:13px;padding:10px 14px;border:0;color:#35564d;font-weight:600;transition:background .22s,color .22s,box-shadow .22s}
+.auth-tabs button.active{border-bottom:0;background:linear-gradient(135deg,#2a7366,#184f49);color:#fffce9;box-shadow:inset 0 1px 1px rgba(255,255,255,.35),0 6px 16px rgba(22,76,71,.24)}
+
+.liquid-surface,.liquid-composer,.btn,.message-thread,.sandbox-stage-card{
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+}
+.liquid-surface::after,.liquid-composer::after,.btn::after,.message-thread::after,.sandbox-stage-card::after{
+  content:'';
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+  background:radial-gradient(180px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.55),rgba(255,252,235,.18) 38%,transparent 72%);
+  opacity:0;
+  transition:opacity .28s ease;
+  z-index:1;
+}
+.liquid-surface.pointer-lit::after,.liquid-composer.pointer-lit::after,.btn.pointer-lit::after,.message-thread.pointer-lit::after,.sandbox-stage-card.pointer-lit::after{opacity:1}
+.btn.primary::after{background:radial-gradient(160px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.32),transparent 70%)}
+
+.liquid-composer{
+  padding:14px 16px 12px;
+  border-radius:20px;
+  border:1px solid rgba(255,255,255,.82);
+  background:linear-gradient(140deg,rgba(255,254,248,.62),rgba(232,245,238,.46) 60%,rgba(235,220,185,.34));
+  backdrop-filter:blur(22px) saturate(1.35);
+  -webkit-backdrop-filter:blur(22px) saturate(1.35);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.95),0 10px 30px rgba(20,62,54,.08);
+  transition:border-color .22s ease,box-shadow .25s ease;
+}
+.liquid-composer:focus-within{
+  border-color:rgba(43,129,114,.55);
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.98),0 0 0 3px rgba(43,129,114,.14),0 14px 34px rgba(20,62,54,.12);
+}
+.liquid-composer label{font-size:13px;font-weight:600;color:#2b5349;margin-bottom:4px}
+.liquid-composer textarea{
+  background:rgba(255,255,252,.42);
+  border:1px solid rgba(255,255,255,.65);
+  border-radius:14px;
+  box-shadow:inset 0 1px 3px rgba(22,76,71,.06);
+  min-height:88px;
+}
+.liquid-composer textarea:focus{
+  background:rgba(255,255,252,.72);
+  border-color:rgba(43,129,114,.45);
+  box-shadow:inset 0 1px 3px rgba(22,76,71,.08);
+}
+
+/* 手机竖屏底部居中悬浮液态玻璃导航栏（桌面端隐藏） */
+.mobile-dock{display:none}
+.main{overflow-x:clip}
+@media(max-width:740px){
+  html,body,.shell{overflow-x:clip}
+  .main{padding:0 14px 124px!important}
+  .page{overflow-x:clip}
+  .mobile-dock{
+    display:block;
+    position:fixed;
+    left:50%;
+    transform:translateX(-50%);
+    bottom:max(12px,env(safe-area-inset-bottom));
+    max-width:calc(100vw - 24px);
+    z-index:40;
+    padding:5px;
+    border-radius:28px;
+    border:1px solid rgba(255,255,255,.86);
+    background:linear-gradient(145deg,rgba(255,254,248,.78),rgba(227,242,235,.66) 58%,rgba(235,221,188,.54));
+    backdrop-filter:blur(28px) saturate(1.55);
+    -webkit-backdrop-filter:blur(28px) saturate(1.55);
+    box-shadow:inset 0 1px 1.5px rgba(255,255,255,.96),0 14px 36px rgba(18,54,48,.18);
+    transition:opacity .22s ease,transform .26s cubic-bezier(.16,1,.3,1);
+  }
+  .mobile-dock-track{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:2px;
+    overflow-x:auto;
+    scroll-snap-type:x proximity;
+    -webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+    isolation:isolate;
+  }
+  .mobile-dock-track::-webkit-scrollbar{display:none}
+  .mobile-dock-capsule{
+    position:absolute;
+    left:0;
+    top:0;
+    bottom:0;
+    z-index:0;
+    border-radius:22px;
+    border:1px solid rgba(255,255,255,.92);
+    background:linear-gradient(135deg,rgba(255,255,255,.88),rgba(216,238,228,.76));
+    box-shadow:inset 0 1px 1px #fff,0 4px 14px rgba(22,76,71,.14);
+    pointer-events:none;
+    will-change:transform,width;
+  }
+  .mobile-dock-item{
+    position:relative;
+    z-index:1;
+    flex:0 0 auto;
+    min-width:56px;
+    padding:7px 10px 6px;
+    border:0;
+    border-radius:22px;
+    background:transparent;
+    color:#3a5c53;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    scroll-snap-align:center;
+    transition:color .2s ease,transform .18s ease;
+  }
+  .mobile-dock-item:active{transform:scale(.94)}
+  .mobile-dock-item.active{color:#154942;font-weight:700}
+  .mobile-dock-icon{font-size:16px;line-height:1.1}
+  .mobile-dock-label{font-size:10px;line-height:1.2;white-space:nowrap}
+  body:has(.agent-drawer:not([hidden])) .mobile-dock{
+    opacity:0;
+    pointer-events:none;
+    transform:translateX(-50%) translateY(18px);
+  }
+  body:has(#university-report) #app{margin-right:0!important}
+}
+
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.liquid-card,.card.glow:hover{transform:none!important}.page{filter:none}.droplet{translate:0;rotate:0}}

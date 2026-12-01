@@ -626,18 +626,125 @@ def seed_workspace(store):
     }, 'demo-courses')
     seed_plans(store, main, school['data'])
 
+    from backend.store import uid as _uid
+
+    def _build_demo_dialogue(idx: int, student_name: str, job_spec: dict, stage: str) -> list[tuple[str, str]]:
+        title = job_spec['title']
+        city = job_spec['city']
+        salary = f"¥{job_spec['salary_min'] // 1000}k–{job_spec['salary_max'] // 1000}k"
+        jid = idx % 5
+        if idx == 0:
+            return [
+                ('employer', f'{student_name}同学你好，看了你在{title}岗位的三阶微实训回放和投研智能体作品，检索阈值 0.72 兜底的思路很扎实，方便进一步聊下岗位细节吗？'),
+                ('student', f'老师您好！非常感谢关注。我对贵司{title}岗位的智能体安全边界与评测闭环很感兴趣，方便了解下团队目前最看重哪一块的实战能力吗？'),
+                ('employer', f'这个岗位主要面向政企与金融客户做多智能体助手迭代，核心看三点：需求拆解与防幻觉兜底设计、跨研发/业务灰度协调、以及用评测集做量化回归。你刚在职场群沙盘里提出的 25% 常规物流切流 + 高客单强拒答，和我们真实排期非常吻合。'),
+                ('student', '明白！我之前用 300 条研报样本把数字幻觉率从 12.4% 压到 1.3%，其中最花时间的是把过期公告按生效日期做元数据预过滤，同时给不确定片段加强制转人工阈值。'),
+                ('employer', f'这块经验非常对口。岗位 Base {city}，月薪范围 {salary}，我们已为你预约了 3 天后的 30 分钟业务终面，届时会结合沙盘回放深聊高并发降级方案，时间方便吗？'),
+                ('student', '完全方便，我已确认终面排期，这两天会把评测集误拒率与转人工率的权衡数据整理成一页补充材料带上。'),
+            ]
+        if idx == 5:
+            return [
+                ('employer', f'{student_name}同学你好，简历上看到你主导过千万级并发多智能体中台与端到端微调，想结合{title}岗位核实几个关键落地细节。'),
+                ('student', '你好，我参与的都是集团级战略大模型项目，负责整体架构规划和业务增长闭环，沟通和推进效率都很高。'),
+                ('employer', '刚才看了你的三阶沙盘回放：在向量库 30% 并发告警时你建议直接全量上线，能具体说明当时你评估的降级阈值、幻觉率口径和回滚预案是什么吗？'),
+                ('student', '当时主要是想配合业务方抢大促节点，技术细节一般是研发同学去调参数和加机器，我这边主要把握大方向和向上对齐目标。'),
+                ('employer', f'收到，我们{title}岗位要求产品经理能独立定义评测集口径并与研发对齐容量边界。建议你先补充一份可核验的个人实操片段或指标拆解文档，我们复核后再决定是否进入终面。'),
+            ]
+        if idx == 6:
+            return [
+                ('employer', f'{student_name}同学你好，我们正在推进{title}岗位筛选，看到你在简历中写了金融数据分析与研报系统搭建，方便聊聊你最熟悉的检索溯源与 SQL 指标口径吗？'),
+                ('student', '您好，我做过金融大数据和智能体相关的课程项目，整体流程都比较熟悉，对上海的实习和转正机会很感兴趣。'),
+                ('employer', '注意到你在沙盘实操中对「空检索兜底」和「去重口径」写得偏概括，实际项目中你是如何避免引用过期研报数据或重复计算同一候选人的？'),
+                ('student', '这块之前主要是调用现成工具包跑通演示，具体的元数据过滤条件和 SQL 窗口校验还没单独写过完整方案。'),
+                ('employer', '感谢如实反馈。这个岗位日常需要高频核对研报字段与指标一致性，我们已把沙盘里的薄弱项同步在反馈里，建议先补齐 SQL 与引用溯源实操再安排下一轮交流。'),
+            ]
+        if jid == 1:
+            if stage == 'offer':
+                return [
+                    ('employer', f'{student_name}同学你好，你在{title}三阶沙盘里的研报引用溯源和量化评测表现很突出，业务负责人复核后已经通过。'),
+                    ('student', f'太开心了！请问{title}岗位入职后的前两个月主要负责哪些模块？转正考核的核心指标一般怎么定？'),
+                    ('employer', f'前两个月由资深 PM 一对一带教，聚焦研报表格抽取质检和幻觉拦截规则库维护；转正主要看独立负责 1 个子场景上线及评测准确率达标情况，薪资 {salary}（{city}）。'),
+                    ('student', '培养路径非常清晰！我每周可以保证 4 天以上到岗，下月初就能入职，期待加入团队。'),
+                    ('employer', '好的，我们已经在「邀约与正式意向」里发出录用意向，你确认后我们同步启动导师排期和入职材料对接。'),
+                ]
+            return [
+                ('employer', f'{student_name}同学你好，看到你投递了{title}（{city} · {salary}），你的金融与数据分析背景很契合，想先了解下你对投研场景 AI 幻觉控制的想法。'),
+                ('student', '您好！我平时做行业研报整理时最头疼模型编造财务数据，所以我习惯先拆成“原文段落召回 → 数值字段校验 → 附页码引用”三步，宁可拒答也不编数。'),
+                ('employer', '思路很对路。这个岗位需要同时懂基础 SQL 抽数和产品评测集搭建，你方便先完成一下我们岗位自带的三阶微实训沙盘吗？大约 15 分钟。'),
+                ('student', '没问题，我今晚就完成三阶沙盘提交，顺便把之前做的行业数据看板截图也授权给您参考。'),
+            ]
+        if jid == 2:
+            if stage == 'offer':
+                return [
+                    ('employer', f'{student_name}同学你好，你在{title}岗位的流水线断点续跑与音画质检方案非常贴合我们当前业务痛点，复核团队一致推荐发意向。'),
+                    ('student', '感谢认可！之前带队做 AIGC 短视频工作流时踩过不少异步超时和音画不同步的坑，所以特别重视幂等重试和分镜版本回溯。'),
+                    ('employer', f'我们正缺能把脚本、分镜、配音和剪辑串成稳定流水线的同学。岗位 Base {city}，月薪 {salary}，配有专项算力与导师带教课时。'),
+                    ('student', '非常符合我的职业规划！我已收到意向通知，确认下入职时间后立刻回复确认。'),
+                    ('employer', '收到，有任何关于工作流技术栈或转正节奏的问题随时在消息里沟通。'),
+                ]
+            return [
+                ('employer', f'{student_name}同学你好，看到你投递了{title}（{city} · {salary}），你过往做过 Python 自动化脚本与多模态内容流程，能聊聊单条视频流水线你是怎么控制失败重试的吗？'),
+                ('student', '您好！我会把分镜生成、TTS 配音和画面合成拆成独立状态节点，每步落盘校验文件非空与时长偏差，失败只重跑当前节点，避免整条重做浪费算力。'),
+                ('employer', '工程意识很好！我们在沙盘里准备了一道并发调度与异常回滚场景题，欢迎完成后约 30 分钟技术面，我们深入聊下异步队列设计。'),
+                ('student', '好的老师，我明天上午完成沙盘提交，周末或工作日下午都可以安排技术面。'),
+            ]
+        if jid == 3:
+            if stage == 'offer':
+                return [
+                    ('employer', f'{student_name}同学你好，你在{title}实操里的 SQL 去重统计与指标口径拆解非常严谨，风控与经营分析组已经给出录用意向。'),
+                    ('student', '谢谢老师！想请教下团队平时主要用哪套数仓和 BI 工具，以及新人上手阶段会先接触哪条业务线的数据？'),
+                    ('employer', f'平时以 SQL + Python 为主，配合指标口径字典做日/周经营复盘，新人前四周会先跟进渠道转化漏斗与异常波动归因。Base {city}，月薪 {salary}。'),
+                    ('student', '正好和我平时做计量与金融数据清洗的习惯完全吻合，我这边确认意向后会提前熟悉下常见风控口径。'),
+                    ('employer', '没问题，录用意向已发在工作台，确认后我把入职前参考资料发你。'),
+                ]
+            return [
+                ('employer', f'{student_name}同学你好，关注到你投递了{title}（{city} · {salary}），这个岗位非常看重 SQL 复杂查询与跨部门口径对齐，方便聊聊你做过最复杂的一次数据清洗吗？'),
+                ('student', '您好！我之前处理过跨渠道交易与用户留存表，最容易出错的是重复订单和退款冲销口径，后来用窗口函数按业务主键去重，并单独建了异常行审计表做前后对照。'),
+                ('employer', '保留异常行对照的习惯很加分。我们线上沙盘自带了一套只读 SQL 实操题，完成后系统会自动出能力画像，期待看到你的实操结果。'),
+                ('student', '明白，我今天下课后就去完成 SQL 沙盘和场景题，完成后在消息里告知您。'),
+            ]
+        if jid == 4:
+            if stage == 'offer':
+                return [
+                    ('employer', f'{student_name}同学你好，你在{title}沙盘中的 FastAPI 事务边界与模型工具调用容错写得很清楚，研发负责人已经批准发送正式意向。'),
+                    ('student', '非常感谢！请问进入团队后主要是负责智能体网关服务开发，还是业务持久化与评测平台？'),
+                    ('employer', f'两个方向都会接触，前期以 FastAPI 接口稳定性、超时熔断与 SQLite/Postgres 数据一致性为主，后续可以深度参与 Agent 工具编排。Base {city}，月薪 {salary}。'),
+                    ('student', '这个技术栈成长空间很大！我目前课业已经基本结束，可以全勤投入，正在工作台核对意向条款。'),
+                    ('employer', '太好了，确认后我们立刻为你锁定导师课时与开发环境权限。'),
+                ]
+            return [
+                ('employer', f'{student_name}同学你好，看到你投递了{title}（{city} · {salary}），想了解下你在 Python 后端开发中处理并发锁竞争或外部大模型接口超时的经验。'),
+                ('student', '您好！我一般在网关层给外部模型请求设硬超时和次数上限重试，数据库写操作用短事务并避免在事务内做网络 IO，同时记录结构化请求耗时日志方便排查。'),
+                ('employer', '很务实的工程习惯。我们岗位配了线上实操沙盘与架构追问，完成后我们可以直接约一场 30 分钟代码与架构深聊。'),
+                ('student', '好的，我对这个方向非常感兴趣，今天内完成测评并同步给您。'),
+            ]
+        # jid == 0 (AI产品经理 其余候选人)
+        return [
+            ('employer', f'{student_name}同学你好，看到你投递了{title}（{city} · {salary}），你的跨学科背景和项目经历很有亮点，方便聊聊你对企业级智能体产品落地的理解吗？'),
+            ('student', '您好！我觉得企业级智能体不能只看单次对话惊艳度，更关键的是可控性、引用可追溯，以及能真正帮业务省下筛选或核对时间。'),
+            ('employer', '观点很到位。我们正在重点考察候选人的需求拆解、评测指标设计和跨团队沟通能力，建议你抽 15 分钟体验一下岗位专属的三阶微实训沙盘。'),
+            ('student', '好的老师！我已经查看了岗位能力画像，今晚会完成三阶沙盘并上传补充作品，期待后续深入交流。'),
+        ]
+
+    base_chat_time = datetime.now(timezone.utc) - timedelta(hours=3)
     for i, item in enumerate(profiles):
         sid = item['owner']
+        with store.connect() as db:
+            user_name = db.execute('SELECT name FROM users WHERE id=?', (sid,)).fetchone()['name']
+        primary_job_spec = JOB_SPECS[i % 5]
+        primary_stage = 'offer' if i in (1, 2, 3, 4) else ('interview' if i in (0, 5, 6, 7) else 'reviewing')
         ident = 'conversation-' + hashlib.sha256((main['employer'] + ':' + sid).encode()).hexdigest()
+        thread_end = base_chat_time + timedelta(minutes=(15 - i) * 11)
         store.save('conversation', main['employer'], {'participants': [main['employer'], sid]}, ident)
-        store.save('direct_message', ident, {
-            'sender': main['employer'],
-            'text': f"你好，我们已查看你在 {JOB_SPECS[i % 5]['title']} 岗位提交的经历和作品，欢迎参与本轮微实训交流。"
-        })
-        store.save('direct_message', ident, {
-            'sender': sid,
-            'text': STUDENT_MESSAGES[i % len(STUDENT_MESSAGES)]
-        })
+        turns = _build_demo_dialogue(i, user_name, primary_job_spec, primary_stage)
+        with store.connect() as db:
+            for turn_idx, (speaker, text) in enumerate(turns):
+                msg_time = (thread_end - timedelta(minutes=(len(turns) - 1 - turn_idx) * 7)).isoformat()
+                sender_id = main['employer'] if speaker == 'employer' else sid
+                db.execute(
+                    'INSERT INTO entities VALUES(?,?,?,?,?,?)',
+                    (_uid(), 'direct_message', ident, encode({'sender': sender_id, 'text': text}), msg_time, msg_time),
+                )
         if sid == main['student']:
             favorite = 'candidate-star-' + hashlib.sha256((main['employer'] + ':' + sid).encode()).hexdigest()
             store.save('candidate_favorite', main['employer'], {'student_id': sid}, favorite)
