@@ -229,7 +229,18 @@ def create_app(data_root=None, enable_demo=True):
     @app.put("/api/profile")
     def save_profile(payload: s.Profile, current=Depends(user)):
         role(current, ["student"])
+        existing = get_profile(current["id"])
         data = payload.model_dump()
+        # 高校学籍背书仅由高校端授予；学生改写学籍核心信息时自动失效，未改写则保留既有认证状态。
+        identity_fields = ("school_name", "school_code", "major", "degree", "graduation_month", "academic_status")
+        if existing.get("school_verified") and all(data.get(f, "") == existing.get(f, "") for f in identity_fields):
+            data["school_verified"] = True
+            data["school_verified_at"] = existing.get("school_verified_at", "")
+            data["verified_courses"] = existing.get("verified_courses", [])
+        else:
+            data["school_verified"] = False
+            data["school_verified_at"] = ""
+            data["verified_courses"] = []
         if payload.school_code:
             with store.connect() as db:
                 school = db.execute("SELECT id,name FROM users WHERE school_code=? AND role='university'", (payload.school_code,)).fetchone()
@@ -452,6 +463,9 @@ def create_app(data_root=None, enable_demo=True):
             raise HTTPException(422, "回答不能为空或超过15000字符")
         for audio_id in payload.audio_ids:
             owned(audio_id, current, "audio")
+        for qid, q_audio_id in (payload.sandbox_telemetry or {}).get("question_audio", {}).items():
+            if q_audio_id:
+                owned(q_audio_id, current, "audio")
         revise_application(item, current, {**payload.model_dump(), "answers_job_version": payload.job_version, "answer_questions": job["questions"], "review": None, "submitted": now()}, "answer_changed", job_version=payload.job_version)
         return {"ok": True, "review_invalidated": True}
 
@@ -555,10 +569,19 @@ def create_app(data_root=None, enable_demo=True):
         audio_item = entity(ident, "audio")
         permitted = audio_item["owner"] == current["id"]
         if not permitted and current["role"] == "employer":
-            permitted = any(not a["data"].get("withdrawn") and ident in a["data"].get("audio_ids", []) and entity(a["data"]["job_id"], "job")["owner"] == current["id"] for a in store.list("application", audio_item["owner"]))
+            permitted = any(
+                not a["data"].get("withdrawn")
+                and (
+                    ident in a["data"].get("audio_ids", [])
+                    or ident in (a["data"].get("sandbox_telemetry") or {}).get("question_audio", {}).values()
+                )
+                and entity(a["data"]["job_id"], "job")["owner"] == current["id"]
+                for a in store.list("application", audio_item["owner"])
+            )
         if not permitted:
             raise HTTPException(403, "没有音频访问授权")
-        return FileResponse(store.root / "audio" / ident, filename=audio_item["data"]["name"])
+        media = audio_item["data"].get("mime")
+        return FileResponse(store.root / "audio" / ident, filename=audio_item["data"]["name"], media_type=media)
 
     @app.get("/api/university/insights")
     def insights(current=Depends(user)):
@@ -821,6 +844,8 @@ def create_app(data_root=None, enable_demo=True):
     attach_experience(app, store, user, role, owned, entity, flat, application_access, agent_run, updated_weights)
     from backend.recruiting import attach_recruiting
     attach_recruiting(app, store, user, flat, application_result)
+    from backend.sandbox_engine import attach_sandbox
+    attach_sandbox(app, store, user, role, owned, entity, flat, application_access, application_result)
     if enable_demo:
         from backend.demo import DemoRouter
         app.add_middleware(DemoRouter, root=store.root / 'demo', factory=create_app)

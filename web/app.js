@@ -81,7 +81,9 @@ async function render(){
   if(state.demo)document.querySelector('.topbar-right .status')?.remove();
   document.querySelector('.topbar-right').insertAdjacentHTML('afterbegin','<button class="btn small" data-action="commands" aria-label="搜索功能">⌕ 搜索功能</button>');
  }
- document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.id===state.route));
+ const parentRoute={weights:'jobs',favorites:'applications',students:state.user?.role==='employer'?'applications':'jobs',evidence:'documents',research:'documents',rules:'decision'}[state.route]||state.route;
+ document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.id===state.route||(el.dataset.id===parentRoute&&!document.querySelector(`.nav button[data-id="${state.route}"]`))));
+ updateGlass();
  document.querySelector('.breadcrumb').textContent='智链产教　/　'+(routes[state.route]?.[1]||'工作空间');
  if((state.user?.role==='admin'||state.user?.administrator)&&!document.querySelector('.admin-toolbar'))document.querySelector('.topbar-right').insertAdjacentHTML('afterbegin',`<div class="admin-toolbar inline"><span class="tag">管理员${state.user.administrator?' · 当前：'+e(state.user.name):''}</span><button class="btn small" data-action="admin-switch">切换工作空间</button>${state.user.administrator?'<button class="btn small" data-action="admin-return">返回管理入口</button>':''}</div>`);
  if(!state.user&&!document.querySelector('[data-action=admin-login]'))document.querySelector('.topbar-right').insertAdjacentHTML('beforeend','<button class="btn small" data-action="admin-login">管理员入口</button>');
@@ -124,7 +126,7 @@ async function render(){
   await bindUniversityWorkspace();
   await bindUniversityIntelligence();
   await bindUniversityReport();
-  if(state.route==='documents'&&state.user.role!=='university')await appendPortfolio();
+  if(state.route==='documents'&&state.user?.role==='student')await appendPortfolio();
   if(sequence!==renderSequence)return;
   if(sequence!==renderSequence)return;
   if(state.route==='weights'){
@@ -146,7 +148,7 @@ async function render(){
 }
 on('route',el=>navigate(el.dataset.id));on('mobile-menu',()=>document.querySelector('#sidebar').classList.toggle('open'));on('reload',async()=>{await refresh();render();});
 on('demo-toggle',()=>{state.publicDemo=!state.publicDemo;document.querySelector('#app').dataset.identity='';sessionStorage.setItem('publicDemo',state.publicDemo?'1':'0');state.sessionEpoch++;window.dispatchEvent(new Event('identity-reset'));for(const controller of sessionRequests)controller.abort();sessionRequests.clear();state.messages=[];state.agentContext={};document.querySelector('#agent-drawer').hidden=true;navigate('rules');toast(state.publicDemo?'展示模式已开启，个人业务页面已收起':'已退出公开演示模式');});
-document.addEventListener('click',async event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();const fn=actions[el.dataset.action];if(!fn)return;const original=el.disabled;if(el.tagName==='BUTTON')el.disabled=true;try{await fn(el);}catch(err){toast(err.message);}finally{if(el.isConnected&&el.tagName==='BUTTON')el.disabled=original;}});
+document.addEventListener('click',async event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();const fn=actions[el.dataset.action];if(!fn)return;if(el.dataset.action==='route'){fn(el);return;}const original=el.disabled;if(el.tagName==='BUTTON')el.disabled=true;try{await fn(el);}catch(err){toast(err.message);}finally{if(el.isConnected&&el.tagName==='BUTTON')el.disabled=original;}});
 document.addEventListener('pointermove',event=>{const card=event.target.closest('.glow');if(card){const box=card.getBoundingClientRect();card.style.setProperty('--mx',event.clientX-box.left+'px');card.style.setProperty('--my',event.clientY-box.top+'px');}});
 document.querySelector('#agent-toggle').addEventListener('click',()=>{const drawer=document.querySelector('#agent-drawer');if(drawer.hidden)openAssistant();else closeAssistant();});
 window.addEventListener('navigate',render);

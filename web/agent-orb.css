@@ -33,7 +33,7 @@
 /* 水滴与聊天共用弹性主展示区，结果完成后释放整个区域给对话。 */
 .agent-display{position:relative;flex:1 1 0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:18px}
 .agent-display .agent-orb-wrap{flex:1;min-height:0;margin:0}
-.agent-display .agent-messages{flex:1;min-height:0;padding:8px 8px 14px 0;scroll-padding-top:8px}
+.agent-display .agent-messages{flex:1;min-height:0;padding:8px 8px 34px 0;scroll-padding-top:8px}
 .agent-drawer[data-view=conversation] .agent-orb-wrap,.agent-drawer[data-view=thinking] .agent-messages{display:none}
 .agent-drawer[data-view=idle] .agent-messages{display:none}
 .agent-drawer[data-view=composing] .agent-messages{display:none}

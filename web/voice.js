@@ -74,7 +74,7 @@ async function localSpeak(text,session){
 }
 function paint(session){
  const list=document.querySelector('#voice-messages');if(!list)return;
- list.innerHTML=session.data.messages.map(m=>`<div class="message ${m.role==='user'?'user':''}"><small>${m.role==='user'?'你的回答':session.data.mode==='human'?'会话记录':'面试官'}</small>${e(m.text)}</div>`).join('');list.scrollTop=list.scrollHeight;
+ list.innerHTML=session.data.messages.map(m=>`<div class="message ${m.role==='user'?'user':''}"><small>${m.role==='user'?'你的回答':session.data.mode==='human'?'会话记录':'面试官'}</small>${e(m.text)}${m.audio_id?`<audio controls preload="none" src="/api/audio/${e(m.audio_id)}"></audio>`:''}</div>`).join('');list.scrollTop=list.scrollHeight;
  if(session.data.mode==='preset'&&session.data.completed&&state.user.role==='student'&&!document.querySelector('#preset-review')){
   const answers=session.data.messages.filter(m=>m.role==='user');
   const panel=document.createElement('form');panel.id='preset-review';
@@ -86,7 +86,8 @@ function paint(session){
    try{
     if(!session.data.job_version)throw new Error('此历史会话缺少岗位版本，请重新开始预设面试');
     const values=Object.fromEntries([...panel.querySelectorAll('[data-question]')].map(input=>[input.dataset.question,input.value.trim()]));
-    await post('/applications/'+session.data.application_id+'/answers',{job_version:session.data.job_version,answers:values});
+    const audioIds=[...new Set(answers.map(m=>m.audio_id).filter(Boolean))];
+    await post('/applications/'+session.data.application_id+'/answers',{job_version:session.data.job_version,answers:values,audio_ids:audioIds});
     if(!valid(session))return;
     document.querySelector('#preset-submit-status').textContent='已提交企业复核';document.querySelector('#voice-error').textContent='';await refresh();
    }catch(err){if(valid(session))showError(err)}finally{session.submitting=false;if(btn.isConnected)btn.disabled=false;}
@@ -120,11 +121,23 @@ async function openSession(request){
  });
  const data=await request;
  stopVoice();active={data,epoch:state.sessionEpoch,draftKey:state.user.id+':'+data.id};const session=active;
- dialog(data.mode==='profile'?'聊聊你的经历':data.mode==='human'?'企业真人面试':'岗位语音面试',`<div class="interview-layout"><div><div class="droplet-stage" data-mode="idle"><div class="droplet" aria-hidden="true"></div></div><div id="voice-status" class="voice-status" role="status">${data.mode==='human'?'等待双方接通':'已准备好，本地识别与播报'}</div><div class="voice-controls"><button class="mic-button" id="voice-mic" aria-label="开始或停止录音">◉</button><button class="btn" id="voice-replay">重播问题</button>${data.mode==='human'?'<button class="btn" id="human-connect">接通音频</button>':''}</div><p class="voice-state-note">${data.mode==='human'?'真人音频直接连接双方设备':'音频在本机处理 · 转写可修改'}</p><label class="check"><input type="checkbox" id="voice-auto"><span>连续对话：停顿后自动发送本轮转写</span></label>${['ai','profile'].includes(data.mode)?'<label class="check"><input type="checkbox" id="voice-consent"><span>同意将本次核对的转写发给 DeepSeek，用于面试追问</span></label>':''}</div><div><div id="voice-messages" class="voice-messages" aria-live="polite"></div><div class="field"><label>本轮实时转写，可直接修改<textarea id="voice-transcript" class="voice-transcript" placeholder="开始说话，识别结果会出现在这里…" maxlength="6000"></textarea></label></div><div class="inline"><button class="btn primary" id="voice-send">确认并回答</button><button class="btn" id="voice-summary">整理为个人介绍</button></div><p class="hint" id="voice-error"></p></div></div><audio id="remote-audio" autoplay controls hidden></audio>`);
+ const httpFallback=!window.isSecureContext;
+ const micNote=data.mode==='human'?'真人音频直接连接双方设备':httpFallback?'当前公网 HTTP 环境未开启浏览器实时麦克风，可直接使用文字回答或上传音频，题干语音播报正常':'录音在本机转写并可留存原声供企业回放';
+ dialog(data.mode==='profile'?'聊聊你的经历':data.mode==='human'?'企业真人面试':'岗位语音面试',`<div class="interview-layout"><div><div class="droplet-stage" data-mode="idle"><div class="droplet" aria-hidden="true"></div></div><div id="voice-status" class="voice-status" role="status">${data.mode==='human'?'等待双方接通':httpFallback?'语音播报就绪 · 已开启文字/上传双模回答':'已准备好，本地识别与播报'}</div><div class="voice-controls"><button class="mic-button" id="voice-mic" aria-label="开始或停止录音">◉</button><button class="btn" id="voice-replay">重播问题</button>${state.user.role==='student'&&data.mode!=='human'?'<label class="btn small">上传录音<input type="file" id="voice-file-upload" accept="audio/*" hidden></label>':''}${data.mode==='human'?'<button class="btn" id="human-connect">接通音频</button>':''}</div><p class="voice-state-note">${micNote}</p><label class="check"><input type="checkbox" id="voice-auto"><span>连续对话：停顿后自动发送本轮转写</span></label>${['ai','profile'].includes(data.mode)?'<label class="check"><input type="checkbox" id="voice-consent"><span>同意将本次核对的转写发给 DeepSeek，用于面试追问</span></label>':''}</div><div><div id="voice-messages" class="voice-messages" aria-live="polite"></div><div class="field"><label>本轮实时转写，可直接修改<textarea id="voice-transcript" class="voice-transcript" placeholder="开始说话或直接打字输入回答…" maxlength="6000"></textarea></label></div><div class="inline"><button class="btn primary" id="voice-send">确认并回答</button><button class="btn" id="voice-summary">整理为个人介绍</button></div><p class="hint" id="voice-error"></p></div></div><audio id="remote-audio" autoplay controls hidden></audio>`);
  modal().classList.add('voice-dialog');arrangeVoice(modal());paint(session);
- document.querySelector('.voice-state-note').textContent=data.mode==='human'?'真人音频直接连接双方设备':'录音发送至本站服务识别 · 转写可修改';
+ document.querySelector('.voice-state-note').textContent=micNote;
  document.querySelector('#voice-transcript').value=transcriptDrafts.get(session.draftKey)||'';
  const preview=document.createElement('p');preview.id='voice-interim';preview.className='transcript-interim';preview.setAttribute('aria-live','polite');document.querySelector('#voice-transcript').closest('.field').append(preview);
+ document.querySelector('#voice-file-upload')?.addEventListener('change',async event=>{
+  const file=event.target.files?.[0];if(!file||!valid(session))return;
+  try{
+   const fd=new FormData();fd.append('file',file);
+   const up=await api('/audio',{method:'POST',body:fd});
+   session.pendingAudioId=up.id;
+   toast('本轮语音文件已关联，填写或补充转写文字后点击“确认并回答”即可供企业回放');
+  }catch(err){showError(err);}
+  finally{event.target.value='';}
+ });
  document.querySelector('#voice-mic').onclick=()=>{(recording?pauseRecording():startRecording(session)).catch(showError)};
  document.querySelector('#voice-send').onclick=()=>sendTurn(session).catch(showError);
  document.querySelector('#voice-replay').onclick=()=>localSpeak(session.data.messages.filter(m=>m.role==='assistant').at(-1)?.text||'你好',session).catch(showError);
@@ -147,18 +160,26 @@ async function requestMicrophone(){
  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
 }
 async function obtainStream(session){if(stream)return stream;const epoch=captureEpoch,acquired=await requestMicrophone();if(!valid(session)||document.hidden||epoch!==captureEpoch){acquired.getTracks().forEach(track=>track.stop());throw new DOMException('访谈已关闭或暂停','AbortError');}stream=acquired;return acquired;}
-async function startRecording(session){
- if(!valid(session)||document.hidden||recording||session.gettingStream||session.finishing)return;
- session.gettingStream=true;cancelPlayback();try{await obtainStream(session);}finally{session.gettingStream=false;}if(!valid(session))return;
- recording=true;lastVoice=performance.now();document.querySelector('#voice-mic')?.classList.add('recording');setStatus('listening','正在聆听 · 转写会分段显示');
- liveTranscriber=new ContinuousTranscriber({
-  onInterim:text=>{if(valid(session))document.querySelector('#voice-interim').textContent=text?'正在识别：'+text:''},
-  onFinal:text=>{if(valid(session)){const input=document.querySelector('#voice-transcript');input.value+=(input.value?'\n':'')+text;input.dispatchEvent(new Event('input',{bubbles:true}));scheduleAutomatic(session)}},
-  onVolume:level=>{if(valid(session)){waterOrb?.setVolume(level);if(level>.1)lastVoice=performance.now()}},
-  onError:err=>{pauseRecording().catch(showError);showError(err)}
- });
- await liveTranscriber.start(stream);
-}
+ let clipRecorder=null,clipChunks=[];
+ async function startRecording(session){
+  if(!valid(session)||document.hidden||recording||session.gettingStream||session.finishing)return;
+  session.gettingStream=true;cancelPlayback();try{await obtainStream(session);}finally{session.gettingStream=false;}if(!valid(session))return;
+  recording=true;lastVoice=performance.now();document.querySelector('#voice-mic')?.classList.add('recording');setStatus('listening','正在聆听 · 转写与原声留存中');
+  if(state.user?.role==='student'&&session.data.application_id&&window.MediaRecorder){
+   try{
+    clipChunks=[];clipRecorder=new MediaRecorder(stream);
+    clipRecorder.ondataavailable=ev=>{if(ev.data?.size)clipChunks.push(ev.data)};
+    clipRecorder.start();
+   }catch{clipRecorder=null;}
+  }
+  liveTranscriber=new ContinuousTranscriber({
+   onInterim:text=>{if(valid(session))document.querySelector('#voice-interim').textContent=text?'正在识别：'+text:''},
+   onFinal:text=>{if(valid(session)){const input=document.querySelector('#voice-transcript');input.value+=(input.value?'\n':'')+text;input.dispatchEvent(new Event('input',{bubbles:true}));scheduleAutomatic(session)}},
+   onVolume:level=>{if(valid(session)){waterOrb?.setVolume(level);if(level>.1)lastVoice=performance.now()}},
+   onError:err=>{pauseRecording().catch(showError);showError(err)}
+  });
+  await liveTranscriber.start(stream);
+ }
 function scheduleAutomatic(session){
  clearTimeout(automaticTimer);if(!valid(session)||!document.querySelector('#voice-auto')?.checked||!recording)return;
  automaticTimer=setTimeout(()=>{if(!valid(session))return;if(!liveTranscriber?.pending&&!liveTranscriber?.rotating&&performance.now()-lastVoice>1600&&document.querySelector('#voice-transcript')?.value.trim())sendTurn(session).catch(showError);else scheduleAutomatic(session);},700);
@@ -167,20 +188,38 @@ async function pauseRecording(){
  const session=active;if(session?.finishing)return session.finishing;
  recording=false;clearTimeout(automaticTimer);const current=liveTranscriber;
  document.querySelector('#voice-mic')?.classList.remove('recording');setStatus('idle','正在确认最后一段转写');
- const finish=current?.stop()||Promise.resolve();if(session)session.finishing=finish;
+ const finishClip=new Promise(resolve=>{
+  const rec=clipRecorder;clipRecorder=null;
+  if(!rec||rec.state!=='recording'){resolve();return;}
+  rec.onstop=async()=>{
+   try{
+    if(clipChunks.length&&state.user?.role==='student'){
+     const fd=new FormData();
+     fd.append('file',new File(clipChunks,'turn.webm',{type:rec.mimeType||'audio/webm'}));
+     const up=await api('/audio',{method:'POST',body:fd});
+     if(session&&active===session)session.pendingAudioId=up.id;
+    }
+   }catch{}
+   finally{clipChunks=[];resolve();}
+  };
+  rec.stop();
+ });
+ const finish=Promise.all([current?.stop()||Promise.resolve(),finishClip]);if(session)session.finishing=finish;
  try{await finish}finally{if(session)session.finishing=null;if(active===session){liveTranscriber=null;stream=null;setStatus('idle','录音已暂停，核对转写后可以提交')}}
 }
 async function sendTurn(session){
  if(!valid(session)||session.sending)return;
  const consent=document.querySelector('#voice-consent')?.checked||false;
- if(['ai','profile'].includes(session.data.mode)&&!consent){document.querySelector('.voice-settings').open=true;throw new Error('请确认允许将转写发送给 DeepSeek 面试官');}
+ if(['ai','profile'].includes(session.data.mode)&&!consent){const vs=document.querySelector('.voice-settings');if(vs)vs.open=true;throw new Error('请确认允许将转写发送给 DeepSeek 面试官');}
  session.sending=true;const btn=document.querySelector('#voice-send'),input=document.querySelector('#voice-transcript');btn.disabled=true;
  try{
   await pauseRecording();if(!valid(session))return;
   if(!valid(session)||!input.isConnected)return;
   const text=input.value.trim();if(!text)throw new Error('请先讲述或输入本轮回答');
   setStatus('thinking','正在整理回答并准备下一问');
-  const result=await post('/interviews/'+session.data.id+'/turn',{text,revision:session.data.revision,consent});if(!valid(session))return;session.data=result;input.value='';paint(session);document.querySelector('#voice-error').textContent='';await localSpeak(result.messages.at(-1).text,session);
+  const body={text,revision:session.data.revision,consent};
+  if(session.pendingAudioId)body.audio_id=session.pendingAudioId;
+  const result=await post('/interviews/'+session.data.id+'/turn',body);if(!valid(session))return;session.pendingAudioId=null;session.data=result;input.value='';paint(session);document.querySelector('#voice-error').textContent='';await localSpeak(result.messages.at(-1).text,session);
  }
  finally{session.sending=false;if(btn.isConnected)btn.disabled=false;}
 }

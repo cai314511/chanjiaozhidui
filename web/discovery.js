@@ -1,4 +1,4 @@
-import {state,e,fmt,api,post,put,on,navigate,dialog,closeDialog,heading,button,empty,toast,splitList} from './core.js';
+import {state,e,fmt,shortTime,api,post,put,on,navigate,dialog,closeDialog,heading,button,empty,toast,splitList} from './core.js';
 import {dictateInto} from './voice.js';
 import {companyBrand,bindCompanyBrands} from './company-brand.js';
 
@@ -14,7 +14,8 @@ export async function discoveryHome(){
 }
 
 function historicalCard(j){
- return `<article class="discovery-job"><div><span class="tag">${j.type==='live'?'平台发布':'本地历史资料'}</span><h4>${e(j.title)}</h4><p>${e(j.company)} · ${e(j.city||'城市未注明')} · ${e(j.published||j.month||'')}</p><p class="hint">${j.salary?fmt(j.salary[0])+'–'+fmt(j.salary[1])+' 元/月':'薪资未注明'}</p></div>${j.type==='live'&&state.jobs.some(k=>k.id===j.id)?button('查看岗位','job-detail',j.id,'small'):button('查看企业','market-company',j.company_id,'small')}</article>`;
+ const stamp=j.published?shortTime(j.published):(j.month||'');
+ return `<article class="discovery-job"><div><span class="tag">${j.type==='live'?'平台发布':'本地历史资料'}</span><h4>${e(j.title)}</h4><p>${e(j.company)} · ${e(j.city||'城市未注明')}${stamp?' · '+e(stamp):''}</p><p class="hint">${j.salary?fmt(j.salary[0])+'–'+fmt(j.salary[1])+' 元/月':'薪资未注明'}</p></div>${j.type==='live'&&state.jobs.some(k=>k.id===j.id)?button('查看岗位','job-detail',j.id,'small'):button('查看企业','market-company',j.company_id,'small')}</article>`;
 }
 function companyOpportunities(company){
  const history=company.historical_preview||[],live=company.live_count||0;

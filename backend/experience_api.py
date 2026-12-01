@@ -28,6 +28,7 @@ class InterviewTurn(s.Model):
     text: str = Field(min_length=1, max_length=6000)
     revision: str
     consent: bool = False
+    audio_id: str | None = Field(default=None, max_length=80)
 
 
 class Signal(s.Model):
@@ -236,7 +237,11 @@ def attach_experience(app, store, user, role, owned, entity, flat, application_a
             raise HTTPException(409, '本次访谈已结束')
         if payload.revision != item['updated']:
             raise HTTPException(409, '面试内容已更新')
-        messages = data['messages'] + [{'role': 'user', 'text': payload.text}]
+        messages = data['messages'] + [{'role': 'user', 'text': payload.text, **({'audio_id': payload.audio_id} if payload.audio_id else {})}]
+        if payload.audio_id:
+            audio_row = entity(payload.audio_id, 'audio')
+            if audio_row['owner'] != current['id']:
+                raise HTTPException(403, '只能关联自己录制的面试音频')
         if data['mode'] == 'preset':
             messages[-1]['question_id'] = data['questions'][sum(m['role'] == 'user' for m in data['messages'])]['id']
             index = sum(m['role'] == 'user' for m in messages)
@@ -255,6 +260,17 @@ def attach_experience(app, store, user, role, owned, entity, flat, application_a
             reply, completed = response['message'], False
         messages.append({'role': 'assistant', 'text': reply})
         update_interview(item, {**data, 'messages': messages, 'completed': completed}, payload.revision)
+        if payload.audio_id and data.get('application_id'):
+            with store.connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                app_row = db.execute('SELECT data FROM entities WHERE id=? AND kind=?', (data['application_id'], 'application')).fetchone()
+                if app_row:
+                    app_data = json.loads(app_row['data'])
+                    audio_ids = list(app_data.get('audio_ids') or [])
+                    if payload.audio_id not in audio_ids:
+                        audio_ids.append(payload.audio_id)
+                        app_data['audio_ids'] = audio_ids
+                        db.execute('UPDATE entities SET data=? WHERE id=?', (encode(app_data), data['application_id']))
         return display(interview_access(ident, current))
 
     @app.post('/api/interviews/{ident}/signal')

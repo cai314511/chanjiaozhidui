@@ -43,6 +43,7 @@ class Question(Model):
     kind: Literal["text", "voice", "scenario"] = "text"
     skill: str = Field(min_length=1, max_length=60)
     rubric: str = Field(min_length=1, max_length=4000)
+    sandbox: dict | None = Field(default=None)
 
 
 class Hard(Model):
@@ -124,6 +125,9 @@ class Profile(Model):
     major: str = Field(default="", max_length=100)
     school_name: str = Field(default="", max_length=100)
     school_code: str = Field(default="", max_length=80)
+    school_verified: bool = False
+    school_verified_at: str = Field(default="", max_length=60)
+    verified_courses: list[str] = Field(default_factory=list, max_length=50)
     language: str = Field(default="", max_length=100)
     career: str = Field(default="", max_length=10000)
     experience: str = Field(default="", max_length=10000)
@@ -148,6 +152,7 @@ class Answers(Model):
     job_version: int = Field(ge=1)
     answers: dict[str, str] = Field(max_length=30)
     audio_ids: list[str] = Field(default_factory=list, max_length=10)
+    sandbox_telemetry: dict = Field(default_factory=dict)
 
 
 class Review(Model):

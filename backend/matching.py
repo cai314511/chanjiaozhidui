@@ -80,13 +80,15 @@ def preference_score(job, preferences):
 def hard_gates(job, profile, abilities, verified_background=None):
     gates = []
     background = verified_background or {}
+    school_verified = profile.get("school_verified") is True
     for field, label in (("majors", "专业"), ("schools", "院校"), ("languages", "语言")):
         allowed = job.get("hard", {}).get(field, [])
         if not allowed:
             continue
         actual = profile.get({"majors": "major", "schools": "school_name", "languages": "language"}[field], "")
         state = "pass" if actual in allowed else "fail" if actual else "pending"
-        if state == "pass" and not background.get(field):
+        auto_school = school_verified and field in {"majors", "schools"}
+        if state == "pass" and not (background.get(field) or auto_school):
             state = "pending"
         gates.append({"label": label, "status": state, "required": allowed, "actual": actual})
     for req in job["requirements"]:

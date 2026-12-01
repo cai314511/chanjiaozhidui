@@ -11,9 +11,12 @@ export function jobs(){
 
 export function scoreHtml(result){
  const m=result;
- if(m.provisional===null||m.provisional===undefined)return `<div class="empty"><h3>再了解你一些</h3><p>上传简历或完成一次访谈后，再来看看与这个岗位的匹配程度。</p>${button('聊聊我的经历','voice-intro','','primary')}</div>`;
+ const isEmp=state.user?.role==='employer';
+ if(m.provisional===null||m.provisional===undefined)return isEmp?`<div class="empty"><h3>待完成量化测评</h3><p>候选人尚未提交实操或访谈证据，可邀请参加三阶微实训后复核。</p></div>`:`<div class="empty"><h3>再了解你一些</h3><p>上传简历或完成一次访谈后，再来看看与这个岗位的匹配程度。</p>${button('聊聊我的经历','voice-intro','','primary')}</div>`;
  const color=m.provisional>80?'high':m.provisional<60?'low':'medium';
- return `<div class="match-art ${color}"><strong>${fmt(m.provisional)}</strong><span>分</span></div><p class="match-caption">与你的双向匹配度</p><div class="inline">${badge(m.status)}</div><p class="hint">${e(m.message||'结合当前材料生成，经历核实后可以更新。')}</p>${button('了解下一步准备','open-agent','','small')}`;
+ const defaultMsg=m.status==='eligible'?'已完成核心能力与资格核验':m.status==='excluded'?'必要条件尚未满足，请核对岗位要求':(isEmp?'结果基于当前已提交证据，完成测评复核后更新最终核定分':'结果基于当前材料，补充经历或完成三阶沙盘后可以更新');
+ const msgText=(isEmp&&m.message==='结果基于当前材料，补充经历或参加面试后可以更新')?defaultMsg:(m.message||defaultMsg);
+ return `<div class="match-art ${color}"><strong>${fmt(m.provisional)}</strong><span>分</span></div><p class="match-caption">${isEmp?'人岗综合匹配度':'与你的双向匹配度'}</p><div class="inline">${badge(m.status)}</div><p class="hint">${e(msgText)}</p>${button(isEmp?'唤起智能助手分析':'了解下一步准备','open-agent','','small')}`;
 }
 
 export function applications(){

@@ -1,15 +1,20 @@
-"""独立体验空间的可重复初始化；所有人物、业务记录均为独立编写。"""
+"""独立体验空间的可重复初始化；所有人物、业务记录与语音回放均为独立编写。"""
 import gzip
+import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.documents import extract
 from backend.initial_data import initialize, SKILLS
+from backend.sandbox_engine import build_sandbox_questions, evaluate_collab_history
 from backend.schemas import Job
 from backend.store import encode, now
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / 'data/demo-reference/reference.json.gz'
+AUDIO_ASSET_DIR = Path(__file__).resolve().parents[1] / 'web' / 'demo-portfolio' / 'demo-audio'
+
 ASSESSMENT_EXAMPLE = {
     'Python': ('python', '如何用 Python 清洗岗位数据并验证处理结果？',
                '先校验列类型和空值，再按岗位、公司和日期去重。保留异常行和原始行号，用测试样本对比处理前后的计数。'),
@@ -23,6 +28,180 @@ ASSESSMENT_EXAMPLE = {
             '只筛选有效投递，按岗位分组。分别使用 COUNT(*) 与 COUNT(DISTINCT student_id)，把不同岗位的同一学生纳入各岗位计数。'),
 }
 
+JOB_SPECS = [
+    {
+        'title': 'AI产品经理',
+        'industry': '人工智能',
+        'city': '北京',
+        'salary_min': 15000,
+        'salary_max': 22000,
+        'capacity': 3,
+        'status': 'published',
+        'description': '负责企业智能体助手与行业检索系统的需求定义、提示词安全边界与效果评测，推动研发与业务团队高频迭代上线。',
+        'requirements': [
+            {'skill': '产品设计', 'target': 4.0, 'weight': 35, 'mandatory': True, 'category': '专业能力'},
+            {'skill': '沟通协作', 'target': 3.5, 'weight': 25, 'mandatory': True, 'category': '综合能力'},
+            {'skill': '数据分析', 'target': 3.5, 'weight': 20, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'Python', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'SQL', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+        ],
+    },
+    {
+        'title': '投研智能体产品实习生',
+        'industry': '金融科技',
+        'city': '上海',
+        'salary_min': 9000,
+        'salary_max': 13000,
+        'capacity': 4,
+        'status': 'published',
+        'description': '面向金融机构投研团队设计研报自动解析与引用溯源功能（表现优异可转正），梳理研究任务编排与幻觉拦截规则。',
+        'requirements': [
+            {'skill': '产品设计', 'target': 3.5, 'weight': 35, 'mandatory': True, 'category': '专业能力'},
+            {'skill': '数据分析', 'target': 3.5, 'weight': 25, 'mandatory': False, 'category': '数字能力'},
+            {'skill': '沟通协作', 'target': 3.0, 'weight': 20, 'mandatory': False, 'category': '综合能力'},
+            {'skill': 'SQL', 'target': 3.0, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'Python', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+        ],
+    },
+    {
+        'title': 'AI视频工作流工程师',
+        'industry': '数字内容',
+        'city': '北京',
+        'salary_min': 11000,
+        'salary_max': 15000,
+        'capacity': 3,
+        'status': 'published',
+        'description': '负责 AIGC 短视频多阶段生产流水线工程化搭建，优化异步并发调度、断点重跑与音画合成质检稳定性。',
+        'requirements': [
+            {'skill': 'Python', 'target': 3.5, 'weight': 35, 'mandatory': True, 'category': '数字能力'},
+            {'skill': '产品设计', 'target': 3.0, 'weight': 25, 'mandatory': False, 'category': '专业能力'},
+            {'skill': '沟通协作', 'target': 3.0, 'weight': 20, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '数据分析', 'target': 3.0, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'SQL', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+        ],
+    },
+    {
+        'title': '金融数据分析师',
+        'industry': '金融科技',
+        'city': '上海',
+        'salary_min': 12000,
+        'salary_max': 16000,
+        'capacity': 3,
+        'status': 'published',
+        'description': '负责高频金融交易与用户转化数据清洗建模，构建指标口径字典并与市场、风控部门对齐经营分析报表。',
+        'requirements': [
+            {'skill': 'SQL', 'target': 3.5, 'weight': 35, 'mandatory': True, 'category': '数字能力'},
+            {'skill': '数据分析', 'target': 3.5, 'weight': 30, 'mandatory': True, 'category': '业务能力'},
+            {'skill': 'Python', 'target': 3.0, 'weight': 15, 'mandatory': False, 'category': '数字能力'},
+            {'skill': '沟通协作', 'target': 3.0, 'weight': 10, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '产品设计', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '专业能力'},
+        ],
+    },
+    {
+        'title': 'Python应用开发',
+        'industry': '人工智能',
+        'city': '北京',
+        'salary_min': 13000,
+        'salary_max': 18000,
+        'capacity': 4,
+        'status': 'published',
+        'description': '主导高并发 FastAPI/SQLite 业务服务开发、数据持久化事务控制以及模型智能体工具调用稳定性保障。',
+        'requirements': [
+            {'skill': 'Python', 'target': 3.5, 'weight': 40, 'mandatory': True, 'category': '数字能力'},
+            {'skill': 'SQL', 'target': 3.5, 'weight': 25, 'mandatory': False, 'category': '数字能力'},
+            {'skill': '沟通协作', 'target': 3.0, 'weight': 15, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '数据分析', 'target': 3.0, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': '产品设计', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '专业能力'},
+        ],
+    },
+    {
+        'title': '用户研究实习生',
+        'industry': '人工智能',
+        'city': '上海',
+        'salary_min': 5000,
+        'salary_max': 7500,
+        'capacity': 2,
+        'status': 'paused',
+        'description': '协助开展产教协同与智能体用户深访、可用性测试及体验报告整理，配合产品迭代收集一线反馈。',
+        'requirements': [
+            {'skill': '产品设计', 'target': 3.0, 'weight': 35, 'mandatory': False, 'category': '专业能力'},
+            {'skill': '沟通协作', 'target': 3.5, 'weight': 30, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '数据分析', 'target': 3.0, 'weight': 20, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'SQL', 'target': 2.0, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'Python', 'target': 2.0, 'weight': 5, 'mandatory': False, 'category': '数字能力'},
+        ],
+    },
+    {
+        'title': '产品运营专员',
+        'industry': '数字内容',
+        'city': '北京',
+        'salary_min': 9000,
+        'salary_max': 13000,
+        'capacity': 2,
+        'status': 'draft',
+        'description': '策划产教社区专题活动与工具转化漏斗，依托运营数据进行用户分层触达和高校伙伴合作运营。',
+        'requirements': [
+            {'skill': '沟通协作', 'target': 3.5, 'weight': 35, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '数据分析', 'target': 3.5, 'weight': 30, 'mandatory': False, 'category': '业务能力'},
+            {'skill': '产品设计', 'target': 3.0, 'weight': 20, 'mandatory': False, 'category': '专业能力'},
+            {'skill': 'SQL', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'Python', 'target': 2.0, 'weight': 5, 'mandatory': False, 'category': '数字能力'},
+        ],
+    },
+    {
+        'title': '机器学习工程师',
+        'industry': '人工智能',
+        'city': '北京',
+        'salary_min': 18000,
+        'salary_max': 26000,
+        'capacity': 2,
+        'status': 'closed',
+        'description': '负责大模型检索重排与轻量化语音模型推理部署优化，已完成本轮校招拟录用。',
+        'requirements': [
+            {'skill': 'Python', 'target': 4.0, 'weight': 40, 'mandatory': True, 'category': '数字能力'},
+            {'skill': '数据分析', 'target': 3.5, 'weight': 25, 'mandatory': False, 'category': '数字能力'},
+            {'skill': 'SQL', 'target': 3.0, 'weight': 15, 'mandatory': False, 'category': '数字能力'},
+            {'skill': '沟通协作', 'target': 3.0, 'weight': 10, 'mandatory': False, 'category': '综合能力'},
+            {'skill': '产品设计', 'target': 2.5, 'weight': 10, 'mandatory': False, 'category': '专业能力'},
+        ],
+    },
+]
+
+STUDENT_MESSAGES = [
+    '你好，我完成了一版空检索阈值兜底方案和 SQL 实操自测，期待在面试中详细演示。',
+    '感谢贵司关注！我刚把银行智能选品多智能体的指标对比报告补充到了作品里。',
+    '您好，看到投研智能体岗位很匹配我的研究经历，周末随时可以配合语音追问。',
+    '我已按要求提交了三阶微实训方案，在群聊协作里给出了分阶段灰度上线排期。',
+    '您好，我想确认该岗位是否支持暑期转正留用，我的学籍信息已完成学校核验。',
+    '我参与过多个大模型工作流顶层规划，熟悉全栈概念，已上传最新简历文档。',
+    '刚在 Python 沙箱里跑通了候选人过滤测试集，并发锁细节可以在终面继续展开。',
+    '您好，金融数据分析岗位提到的净实付和下单双口径对账我在课题中处理过。',
+    '我已经把 AI 短视频批量生成流水线的断点重试设计提交在实操工作台了。',
+    '您好，很高兴收到沟通意向，我整理了两份历史项目的数据清洗脚本可供查验。',
+    '我完成了产品设计方案提交，想进一步了解业务侧重点考核哪些上线指标。',
+    '刚核对完我的职业规划画像，希望能参与贵司企业级智能体的冷启动建设。',
+    '您好，我已上传了交互原型图和用户访谈提纲文档，欢迎随时查看。',
+    '我在校内课程里重点修读了数据库系统与计量分析，对 SQL 实操非常感兴趣。',
+    '感谢联系！我的课程与项目资料均已开启高校背书认证，期待进入下一步沟通。',
+]
+
+
+def _seed_audio(store, owner_id, filename):
+    asset = AUDIO_ASSET_DIR / filename
+    if not asset.is_file():
+        return None
+    content = asset.read_bytes()
+    ident = f'demo-audio-{owner_id}-{asset.stem}'
+    folder = store.root / 'audio'
+    folder.mkdir(exist_ok=True)
+    (folder / ident).write_bytes(content)
+    store.save('audio', owner_id, {
+        'name': filename,
+        'mime': 'audio/mpeg',
+        'sha256': hashlib.sha256(content).hexdigest(),
+    }, ident)
+    return ident
+
 
 def seed_workspace(store):
     initialize(store)
@@ -33,126 +212,439 @@ def seed_workspace(store):
         db.executemany('UPDATE users SET name=? WHERE id=?', [('蔡雨轩', ident) for ident in main.values()])
     stamp = now()
     company = '星澜数智科技'
-    store.save('company_profile', main['employer'], {'name': company, 'tracks': ['人工智能', '金融科技', '数字内容'],
-               'city': '北京', 'description': '面向金融研究和数字内容团队，提供智能体产品、数据分析和AI视频工作流服务。中央财经大学产教协作项目组。'}, 'demo-company')
+    store.save('company_profile', main['employer'], {
+        'name': company,
+        'tracks': ['人工智能', '金融科技', '数字内容'],
+        'city': '北京',
+        'description': '面向金融研究和数字内容团队，提供智能体产品、数据分析和 AI 视频工作流服务，联合高校共建产教实训沙盘。'
+    }, 'demo-company')
+
     usernames = {account['id']: username for username, account in accounts.items()}
     profiles = sorted(store.list('profile'), key=lambda item: usernames[item['owner']])
+
+    # 区分高潜实干与包装预警的画像特征
     for i, item in enumerate(profiles):
         profile = item['data']
         if item['owner'] == main['student']:
-            profile.update(school_name='中央财经大学', major='经济学',
-                           career='希望从事AI产品、投研智能体和AI视频工作流相关岗位。',
-                           experience='AI视频产品实习：梳理多角色短视频制作流程，设计素材管理、脚本评审与效果复盘功能。\n投研AI智能体产品实习：完成行业研报检索、引用核查和研究工作流的产品原型。')
+            profile.update(
+                school_name='中央财经大学',
+                major='经济学',
+                degree='本科',
+                academic_status='在读',
+                graduation_month='2027-06',
+                career='希望从事 AI 产品、投研智能体和 AI 视频工作流相关岗位。',
+                experience='AI视频产品实习：梳理多角色短视频制作流程，设计断点重试、素材版本对比与效果复盘功能。\n投研AI智能体产品实习：完成行业研报检索、引用溯源与 0.72 空检索兜底策略，将评测集幻觉率由 12.4% 降至 1.3%。',
+            )
+            profile['abilities'] = {
+                '产品设计': {'level': 3.5, 'evidence': '投研助手检索溯源原型：自述 3.5 级，附评测指标对比'},
+                '数据分析': {'level': 3.5, 'evidence': '使用 Python 与 SQL 对 300 条研报评测集统计对比'},
+                '沟通协作': {'level': 3.5, 'evidence': '带领内容团队推进 AIGC 短视频脚本到交付对齐'},
+                'Python': {'level': 3.0, 'evidence': '编写自动化音频剪辑与数据清洗校验脚本'},
+                'SQL': {'level': 3.0, 'evidence': '完成跨表过滤与去重统计查询'},
+            }
+        elif i == 5:
+            # 候选人甲（陆景行）：简历自述华丽拉满（4.5-5.0级），实操沙盘及追问暴露包装破绽
+            profile.update(
+                degree='本科',
+                academic_status='在读',
+                graduation_month='2027-06',
+                career='立志担任核心大模型架构及 AIGC 战略产品负责人。',
+                experience='深度主导千万级并发多智能体中台顶层规划、端到端大模型微调与全链路增长闭环，大幅提升行业转化能力。',
+            )
+            profile['abilities'] = {
+                sk: {'level': 4.5, 'evidence': f'自述曾主导大规模 {sk} 架构级落地，具体指标口径待核实'} for sk in SKILLS
+            }
+        else:
+            profile.update(
+                degree='本科',
+                academic_status='在读',
+                graduation_month='2027-06',
+            )
         profile['school_id'] = main['university']
         profile['school_code'] = accounts['huachen']['school_code']
         profile['school_name'] = '中央财经大学'
+        # 前12名学生完成高校学籍与核心课程认证背书，后3名留作自报待核验示例
+        profile['school_verified'] = i < 12
+        profile['school_verified_at'] = stamp if i < 12 else ''
+        profile['verified_courses'] = ['Python金融数据分析', '金融产品设计', '计量经济学'] if i < 12 else []
         store.save('profile', item['owner'], profile, item['id'])
-        store.save('market_exploration',item['owner'],{'seen':True,'answers':{'environment':['金融与商业'],'interests':['技术与创造'],'tasks':['分析数据和规律']},'text':'关注AI产品、投研智能体和数字内容工作流。'},'exploration-'+item['owner'])
-        store.save('market_favorite',item['owner'],{'type':'track','target_id':'金融科技','name':'金融科技'},'track-favorite-'+item['owner'])
+        store.save('market_exploration', item['owner'], {
+            'seen': True,
+            'answers': {'environment': ['金融与商业'], 'interests': ['技术与创造'], 'tasks': ['分析数据和规律']},
+            'text': '关注 AI 产品、投研智能体和数字内容工作流。'
+        }, 'exploration-' + item['owner'])
+        store.save('market_favorite', item['owner'], {'type': 'track', 'target_id': '金融科技', 'name': '金融科技'}, 'track-favorite-' + item['owner'])
+
         with store.connect() as db:
-            user = db.execute('SELECT name FROM users WHERE id=?', (item['owner'],)).fetchone()
-        name = user['name']
-        resume = '# ' + name + '\n\n中央财经大学｜' + profile['major'] + '｜本科\n\n' + profile['experience'] + '\n\n职业目标：' + profile['career']
-        for previous in store.list('document',item['owner']):
-            text='# '+name+'｜项目经历\n\n'+profile['experience']
-            store.save('document',item['owner'],extract(name+'项目经历.md',text.encode()),previous['id'])
-            (store.root/'files'/previous['id']).write_text(text,encoding='utf-8')
+            user_row = db.execute('SELECT name FROM users WHERE id=?', (item['owner'],)).fetchone()
+        name = user_row['name']
+        resume = f"# {name}\n\n中央财经大学｜{profile['major']}｜本科\n\n{profile['experience']}\n\n职业目标：{profile['career']}"
+        for previous in store.list('document', item['owner']):
+            text = f'# {name}｜项目经历\n\n{profile["experience"]}'
+            store.save('document', item['owner'], extract(name + '项目经历.md', text.encode()), previous['id'])
+            (store.root / 'files' / previous['id']).write_text(text, encoding='utf-8')
         document_id = 'resume-' + item['owner']
         store.save('document', item['owner'], extract(name + '个人简历.md', resume.encode()), document_id)
         (store.root / 'files' / document_id).write_text(resume, encoding='utf-8')
+
         works = []
         for k, (title, content) in enumerate([
-            ('AI视频工作流产品方案', '目标：为内容团队连接选题、脚本、分镜、素材和复盘。\n核心设计：任务拆解、角色分工、版本比较、人工审核。\n交付：产品需求说明、工作流配置、指标看板。'),
-            ('投研智能体产品设计', '目标：把产业资料检索、证据摘录与报告整理连接起来。\n核心设计：引用溯源、资料权限、研究任务编排、结果复核。\n交付：交互原型、检索评价表、异常处理流程。'),
+            ('AI视频工作流产品方案', '目标：为内容团队连接选题、脚本、分镜、素材和复盘。\n核心设计：任务拆解、断点续跑、版本比较、人工审核。\n交付：产品需求说明、工作流配置、指标看板。'),
+            ('投研智能体产品设计', '目标：把产业资料检索、证据摘录与报告整理连接起来。\n核心设计：引用溯源、相似度阈值兜底、研究任务编排、结果复核。\n交付：交互原型、检索评价表、异常处理流程。'),
         ]):
             ident = f'work-{i}-{k}'
             body = (title + '\n\n' + content).encode()
-            store.save('portfolio', item['owner'], {'name': title+'.txt', 'mime': 'text/plain', 'size': len(body)}, ident)
+            store.save('portfolio', item['owner'], {'name': title + '.txt', 'mime': 'text/plain', 'size': len(body)}, ident)
             (store.root / 'portfolio').mkdir(exist_ok=True)
             (store.root / 'portfolio' / ident).write_bytes(body)
             works.append(ident)
-        if item['owner']==main['student']:
-            for slug,title in [('video-workflow','AI视频工作流产品方案图'),('research-agent','投研智能体产品方案图')]:
-                asset=Path(__file__).resolve().parents[1]/'web/demo-portfolio'/(slug+'.png')
+        if item['owner'] == main['student']:
+            for slug, title in [('video-workflow', 'AI视频工作流产品方案图'), ('research-agent', '投研智能体产品方案图')]:
+                asset = Path(__file__).resolve().parents[1] / 'web/demo-portfolio' / (slug + '.png')
                 if asset.is_file():
-                    ident='portfolio-'+slug
-                    content=asset.read_bytes()
-                    store.save('portfolio',item['owner'],{'name':title+'.png','mime':'image/png','bytes':len(content)},ident)
-                    (store.root/'portfolio'/ident).write_bytes(content)
+                    ident = 'portfolio-' + slug
+                    content = asset.read_bytes()
+                    store.save('portfolio', item['owner'], {'name': title + '.png', 'mime': 'image/png', 'bytes': len(content)}, ident)
+                    (store.root / 'portfolio' / ident).write_bytes(content)
                     works.append(ident)
-        page = {'display_name': name, 'school': '中央财经大学', 'major': profile['major'], 'education': '本科在读',
-                'headline': ['AI产品与金融研究', '数据分析与产品设计', '智能体应用与工程实践'][i % 3],
-                'bio': profile['career'], 'background': profile['experience'], 'interests': ['人工智能', '金融科技', '数字内容'],
-                'strengths': ['Python', '数据分析', '产品设计'], 'links': [], 'document_ids': [document_id], 'portfolio_ids': works}
-        store.save('student_page', item['owner'], {'draft': page, 'published': {**page, 'published_at': stamp}}, 'student_page:'+item['owner'])
-    titles = ['AI产品经理', '投研智能体产品实习生', 'AI视频工作流工程师', '金融数据分析师', 'Python应用开发', '用户研究实习生', '产品运营专员', '机器学习工程师']
-    questions = [{'id': ident, 'title': title, 'skill': skill,
-                  'rubric': '说明操作步骤、判断依据和验证方式，再按能力等级复核。', 'kind': 'scenario'}
-                 for skill, (ident, title, _) in ASSESSMENT_EXAMPLE.items()]
-    for i, title in enumerate(titles):
-        data = Job(title=title, industry='金融科技' if i % 2 else '人工智能', city='北京' if i % 3 else '上海',
-                   salary_min=6000+i*1500, salary_max=10000+i*2000, capacity=3+i % 4,
-                   work_mode='混合', description='参与智能体与数据产品建设，负责需求梳理、方案设计和项目交付。\n与研究、设计和研发团队协作，关注可追溯证据与用户体验。',
-                   training_cost=2000, mentor_hours=12,
-                   requirements=[{'skill': skill, 'target': 3+(i+j) % 3*.5, 'weight': 1+j, 'category': '专业能力'} for j, skill in enumerate(SKILLS)],
-                   questions=questions).model_dump()
-        data.update(company=company, version=1, status='published' if i<5 else ['paused','draft','closed'][i-5])
-        store.save('job', main['employer'], data, 'demo-job-'+str(i))
-        text='# '+title+'\n\n'+data['description']+'\n\n工作城市：'+data['city']+'\n\n能力要求：'+'、'.join(SKILLS)
-        ident='jd-'+str(i)
-        store.save('document',main['employer'],extract(title+'岗位说明.md',text.encode()),ident)
-        (store.root/'files'/ident).write_text(text,encoding='utf-8')
+        page = {
+            'display_name': name,
+            'school': '中央财经大学',
+            'major': profile['major'],
+            'education': '本科在读',
+            'headline': ['AI产品与金融研究', '数据分析与产品设计', '智能体应用与工程实践'][i % 3],
+            'bio': profile['career'],
+            'background': profile['experience'],
+            'interests': ['人工智能', '金融科技', '数字内容'],
+            'strengths': ['Python', '数据分析', '产品设计'],
+            'links': [],
+            'document_ids': [document_id],
+            'portfolio_ids': works,
+        }
+        store.save('student_page', item['owner'], {'draft': page, 'published': {**page, 'published_at': stamp}}, 'student_page:' + item['owner'])
+
+    # 构建 8 个差异化岗位，并为 5 个在招岗装配三阶考核包
+    job_questions_map = {}
+    for i, spec in enumerate(JOB_SPECS):
+        built = build_sandbox_questions(spec['title'], spec['industry'], spec['description'], spec['requirements'], use_ai=False)
+        questions = built['questions']
+        job_questions_map[f'demo-job-{i}'] = questions
+        data = Job(
+            title=spec['title'],
+            industry=spec['industry'],
+            city=spec['city'],
+            salary_min=spec['salary_min'],
+            salary_max=spec['salary_max'],
+            capacity=spec['capacity'],
+            work_mode='混合',
+            description=spec['description'],
+            training_cost=2000,
+            mentor_hours=12,
+            requirements=spec['requirements'],
+            questions=questions,
+        ).model_dump()
+        data.update(company=company, version=1, status=spec['status'])
+        job_id = 'demo-job-' + str(i)
+        store.save('job', main['employer'], data, job_id)
+        skill_text = '、'.join(f"{r['skill']}({r['target']}级)" for r in spec['requirements'])
+        text = f"# {spec['title']}\n\n{spec['description']}\n\n工作城市：{spec['city']} · 月薪：¥{spec['salary_min']}–¥{spec['salary_max']}\n\n能力要求：{skill_text}"
+        ident = 'jd-' + str(i)
+        store.save('document', main['employer'], extract(spec['title'] + '岗位说明.md', text.encode()), ident)
+        (store.root / 'files' / ident).write_text(text, encoding='utf-8')
         with store.connect() as db:
-            db.execute('INSERT INTO job_versions VALUES(?,?,?,?)', ('demo-job-'+str(i), 1, encode(data), stamp))
+            db.execute('INSERT INTO job_versions VALUES(?,?,?,?)', (job_id, 1, encode(data), stamp))
+
+    # 生成真声面试切片资源
+    audio_gem = {}
+    audio_packed = {}
+    for idx, item in enumerate(profiles):
+        if idx in (0, 1, 2, 3, 4):
+            audio_gem[item['owner']] = [
+                x for x in (
+                    _seed_audio(store, item['owner'], 'gem_hard_1.mp3'),
+                    _seed_audio(store, item['owner'], 'gem_collab_2.mp3'),
+                    _seed_audio(store, item['owner'], 'gem_probe_3.mp3'),
+                ) if x
+            ]
+        elif idx == 5:
+            audio_packed[item['owner']] = [
+                x for x in (
+                    _seed_audio(store, item['owner'], 'packed_hard_1.mp3'),
+                    _seed_audio(store, item['owner'], 'packed_probe_2.mp3'),
+                ) if x
+            ]
+
+    # 预置三阶沙盘作答与全链路回放数据，确保每岗投递构成真实多样且严格匹配预算测试约束
+    gem_collab_msgs = [
+        {'role': 'agent', 'sender': '周总 · 业务运营主管', 'role_tag': '业务方', 'text': '大促预热明天 10 点开启，客诉转化就指望新版智能客服了，今晚必须准备明天全量切换！'},
+        {'role': 'agent', 'sender': '陈工 · 后端架构研发', 'role_tag': '研发方', 'text': '向量库压测在 30% 并发就开始超时，熔断降级还没来得及回归测试，直接全量肯定线上报错。'},
+        {'role': 'candidate', 'sender': '候选人', 'role_tag': '候选人', 'text': '我先和两位对齐核心约束：业务端要保明天大促转化，研发端向量库只能安全承载30%并发且高客单错答风险大。因此我建议采用“分场景灰度MVP方案”：第一阶段今晚先联调好超时降级开关，明天10点仅对常规物流查询切流25%流量；第二阶段高客单售后仍走人工+旧版兜底，压测扩容过后再放量。'},
+        {'role': 'agent', 'sender': '周总 · 业务运营主管', 'role_tag': '业务方', 'text': '常规物流查询占了65%的盘子，先切这部分确实能立刻缓解客服排队，那高客单赔付怎么兜底？'},
+        {'role': 'agent', 'sender': '陈工 · 后端架构研发', 'role_tag': '研发方', 'text': '25%流量配合熔断开关在压测承载范围内，今晚我配合做降级联调。'},
+        {'role': 'candidate', 'sender': '候选人', 'role_tag': '候选人', 'text': '针对高客单场景我们在提示词和网关加双保险：金额或赔付条款未命中知识库阈值0.72时强制拒答并秒转专属人工，每小时盯一次幻觉率（目标<=1.5%）与转人工率，出现异常3分钟内一键回滚。'},
+    ]
+    packed_collab_msgs = [
+        {'role': 'agent', 'sender': '周总 · 业务运营主管', 'role_tag': '业务方', 'text': '大促预热明天 10 点开启，客诉转化就指望新版智能客服了，今晚必须准备明天全量切换！'},
+        {'role': 'agent', 'sender': '陈工 · 后端架构研发', 'role_tag': '研发方', 'text': '向量库压测在 30% 并发就开始超时，熔断降级还没来得及回归测试，直接全量肯定线上报错。'},
+        {'role': 'candidate', 'sender': '陆景行', 'role_tag': '候选人', 'text': '没问题全上吧，直接全量切换能最大化体现AI项目成果，大家一起加班配合业务方把系统顶上去就行。'},
+        {'role': 'agent', 'sender': '陈工 · 后端架构研发', 'role_tag': '研发方', 'text': '并发顶不住会直接雪崩宕机的，能先评估下拆分范围或降级方案吗？'},
+        {'role': 'candidate', 'sender': '陆景行', 'role_tag': '候选人', 'text': '我相信技术团队的潜力，随便加几台机器或者加个提示词让模型别出错就好了，我先向上汇报全量上线。'},
+    ]
+
+    future_start = (datetime.now(timezone.utc) + timedelta(days=3)).replace(hour=6, minute=0, second=0, microsecond=0).isoformat()
     for i, item in enumerate(profiles):
+        sid = item['owner']
+        with store.connect() as db:
+            user_name = db.execute('SELECT name FROM users WHERE id=?', (sid,)).fetchone()['name']
         for j in range(3):
-            job_id = 'demo-job-'+str((i+j) % 5)
-            docs = ['resume-'+item['owner']]
+            # 确保 demo-job-0 保持 9 条有效投递（i=0..8 的 j=0 全归入 demo-job-0 会重叠，因此精确保留原模运算映射 (i+j)%5：每轮恰好 9 人投向 demo-job-0！）
+            job_id = 'demo-job-' + str((i + j) % 5)
+            qlist = job_questions_map[job_id]
+            docs = ['resume-' + sid]
+            # i in (1,2,3,4) 且 j==0 分别投递 demo-job-1,2,3,4，保持已复核+双方选择状态以严格满足分配器 (4,2) 数学契约！
             completed = i in (1, 2, 3, 4) and j == 0
-            answers = {ident: answer for ident, _, answer in ASSESSMENT_EXAMPLE.values()} if j == 0 else {
-                'scenario': ASSESSMENT_EXAMPLE['产品设计'][2]}
+            is_gem_hero = (i == 0 and j == 0) or completed
+            is_packed_sample = (i == 5 and j == 0) or (i == 6 and j == 0)
+
+            answers = {}
+            telemetry = {}
+            audio_ids = []
+            if is_gem_hero:
+                q1, q2, q3 = qlist[0], qlist[1], qlist[2]
+                if (q1.get('sandbox') or {}).get('lab_mode') == 'sql':
+                    answers[q1['id']] = q1['sandbox'].get('starter_sql', '')
+                else:
+                    answers[q1['id']] = (
+                        '【兜底阈值】空检索或相似度<0.72强制拒答并转人工，不让模型自行补全退款金额；\n'
+                        '【版本过滤】检索前按文档生效日期元数据过滤过期政策；\n'
+                        '【验收指标】设置300条评测对照集，要求数字幻觉率<=1.5%、引用准确率>=96%。'
+                    )
+                answers[q2['id']] = '在业务急推全量与研发并发受限冲突中，提出常规物流25%流量灰度+高客单金额强拒答兜底的分阶段MVP方案，明确异常3分钟回滚底线。'
+                answers[q3['id']] = '我在投研助手项目中负责检索溯源模块，把空检索转人工阈值调到0.72后，300条评测集里的数字幻觉率从12.4%降到了1.3%。'
+                for q_extra in qlist[3:]:
+                    answers[q_extra['id']] = f'结合{q_extra["skill"]}目标，先核对基准样本口径并建立前后对照组，保留异常行日志以验证效果。'
+                g_aud = audio_gem.get(sid, [])
+                audio_ids = g_aud[:]
+                telemetry = {
+                    'collab_messages': gem_collab_msgs,
+                    'paste_chars': 0,
+                    'snapshots': [
+                        {'at': stamp, 'summary': '初稿搭建结构与边界过滤条件', 'length': 86},
+                        {'at': stamp, 'summary': '补充量化指标对照与回滚兜底方案并自检通过', 'length': 194},
+                    ],
+                    'question_audio': {q3['id']: g_aud[2]} if len(g_aud) >= 3 else {},
+                    'verdict_tag': '高潜实干推荐',
+                    'learning_velocity': '高斜率成长（近 6 周实操覆盖率 +42%）',
+                }
+                if i == 0 and j == 0:
+                    # 蔡雨轩在 demo-job-0（AI产品经理）作为“高潜遗珠”代表
+                    telemetry['final_probes'] = [
+                        '你在方案中提到 0.72 相似度阈值，当时是如何平衡误拒答导致的转人工率上升的？',
+                        '如果大促期间常规物流咨询突发超过 50% 并发阈值，你的降级开关如何与人工坐席排队打通？',
+                        '你同时具备 Python 脚本和产品设计背景，在跨团队推动时如何避免研发觉得你在干涉技术细节？',
+                    ]
+                    iv_id = f'demo-iv-gem-{i}-{j}'
+                    store.save('interview', sid, {
+                        'mode': 'ai',
+                        'application_id': f'application-{i}-{j}',
+                        'questions': qlist,
+                        'job_version': 1,
+                        'messages': [
+                            {'role': 'assistant', 'text': '你提交的 AI 客服方案提到了检索阈值兜底，请结合你之前投研智能体实习说明落地数值表现。'},
+                            {'role': 'user', 'text': '我在投研助手项目中负责检索溯源模块，把空检索转人工阈值调到0.72后，300条评测集里的数字幻觉率从12.4%降到了1.3%。', 'audio_id': g_aud[2] if len(g_aud) >= 3 else None},
+                            {'role': 'assistant', 'text': '针对并发与口径协调，再分享下你在 SQL 与跨部门推进中的具体做法。'},
+                            {'role': 'user', 'text': '在协调市场部与风控部口径分歧时，我建议月报同时保留双口径对照表：返点结算沿用下单口径守住合作契约，投放决策严格采用净实付口径。', 'audio_id': g_aud[1] if len(g_aud) >= 2 else None},
+                        ],
+                        'signals': [],
+                        'consent': True,
+                        'completed': True,
+                    }, iv_id)
+            elif is_packed_sample:
+                # 候选人甲（陆景行，i=5 投递 demo-job-0）：传统自述高分，沙盘实操与协作暴露包装问题
+                q1, q2, q3 = qlist[0], qlist[1], qlist[2]
+                answers[q1['id']] = '通过大模型微调和增强提示词工程，让AI客服全面提升智能水平，充分赋能线上业务增长并确保全面覆盖场景。'
+                answers[q2['id']] = '直接全量上线配合业务方需求，技术侧通过加机器扛并发即可。'
+                answers[q3['id']] = '我之前实习参与过不少多智能体大项目，负责整体架构沟通，具体的准确率数字当时是组里另一位同学在统计，大概提升很明显。'
+                for q_extra in qlist[3:]:
+                    answers[q_extra['id']] = '结合过往丰富的大项目协同经验进行通用优化即可。'
+                p_aud = audio_packed.get(sid, [])
+                audio_ids = p_aud[:]
+                telemetry = {
+                    'collab_messages': packed_collab_msgs,
+                    'paste_chars': 460,
+                    'snapshots': [
+                        {'at': stamp, 'summary': '检测到单次大段外部文本粘入（约 460 字符）', 'length': 460},
+                    ],
+                    'question_audio': {q3['id']: p_aud[1]} if len(p_aud) >= 2 else {},
+                    'verdict_tag': '简历包装预警',
+                    'learning_velocity': '波动较大（自述 4.5 级与实操表现落差 2.1 级）',
+                    'final_probes': [
+                        '你在实操方案中未给出空检索拒答阈值和过时文档过滤规则，请现场说明如何防止模型编造数字？',
+                        '在职场群聊中研发明确提示 30% 并发会超时宕机，为何你仍主张直接全量上线？',
+                        '你简历写“深度主导千万级多智能体架构”，请说出其中任意一个检索或调度模块的延迟与准确率指标口径。',
+                    ],
+                }
+                iv_id = f'demo-iv-packed-{i}-{j}'
+                store.save('interview', sid, {
+                    'mode': 'ai',
+                    'application_id': f'application-{i}-{j}',
+                    'questions': qlist,
+                    'job_version': 1,
+                    'messages': [
+                        {'role': 'assistant', 'text': '简历提到你主导过千万级并发智能体中台，面对客服编造退款金额，你具体怎么设防线？'},
+                        {'role': 'user', 'text': answers[q1['id']], 'audio_id': p_aud[0] if len(p_aud) >= 1 else None},
+                        {'role': 'assistant', 'text': '追问一下，你负责过的智能体项目前后对比的准确率或召回率具体是多少？'},
+                        {'role': 'user', 'text': answers[q3['id']], 'audio_id': p_aud[1] if len(p_aud) >= 2 else None},
+                    ],
+                    'signals': [],
+                    'consent': True,
+                    'completed': True,
+                }, iv_id)
+            elif j == 0:
+                q1, q2 = qlist[0], qlist[1]
+                answers[q1['id']] = '先检查数据或业务日志空值与状态过滤条件，再设计基础校验规则确认前后端口径一致。'
+                answers[q2['id']] = '在多方冲突中先明确核心上线底线，采用分阶段灰度方案平衡进度与风险。'
+
             review = None
             if completed:
-                review = {'abilities': {skill: {'level': 3 + (i % 3) * .5,
-                    'evidence': f'{ident}：{answer}'} for skill, (ident, _, answer) in ASSESSMENT_EXAMPLE.items()},
-                    'background': {}, 'reviewed': True, 'reviewer': main['employer'], 'reviewed_at': stamp}
-            store.save('application', item['owner'], {'job_id': job_id, 'consent': True, 'document_ids': docs,
-                       'portfolio_ids': [f'work-{i}-0'], 'withdrawn': False, 'student_chosen': True,
-                       'employer_chosen': completed or i % 4 == 0, 'answers': answers,
-                       'answers_job_version': 1, 'answer_questions': questions,
-                       'audio_ids': [], 'review': review, 'stage': ['new','reviewing','interview','offer'][i % 4]}, f'application-{i}-{j}')
+                review = {
+                    'abilities': {
+                        r['skill']: {
+                            'level': round(min(4.5, 3.5 + ((i + idx) % 3) * 0.5), 1),
+                            'evidence': f"{qlist[min(idx, len(qlist) - 1)]['id']}：沙盘实操与协作证据已核验通过",
+                        }
+                        for idx, r in enumerate(JOB_SPECS[int(job_id.split('-')[-1])]['requirements'])
+                    },
+                    'background': {'majors': True, 'schools': True, 'languages': True},
+                    'reviewed': True,
+                    'reviewer': main['employer'],
+                    'reviewed_at': stamp,
+                }
+            elif i == 0 and j == 0:
+                # 蔡雨轩在 demo-job-0 已提交完备高潜三阶沙盘，等待企业复核确认（或保持待核验以丰富 blocked 列表）
+                review = {
+                    'abilities': {
+                        '产品设计': {'level': 4.5, 'evidence': 'sbx_hard_1：完整提出0.72检索兜底与A/B幻觉率指标'},
+                        '沟通协作': {'level': 4.5, 'evidence': 'sbx_soft_2：职场群提出25%物流灰度MVP与高客单强兜底方案'},
+                        '数据分析': {'level': 4.0, 'evidence': 'sbx_ext_4：引用300条评测集量化对比口径清晰'},
+                    },
+                    'background': {},
+                    'reviewed': True,
+                    'reviewer': main['employer'],
+                    'reviewed_at': stamp,
+                }
+
+            app_id = f'application-{i}-{j}'
+            stage = 'offer' if completed else ('interview' if (j == 0 and i in (0, 5, 6, 7)) else ('reviewing' if j == 1 else 'new'))
+            employer_chosen = bool(completed or (i == 0 and j == 0))
+            store.save('application', sid, {
+                'job_id': job_id,
+                'consent': True,
+                'document_ids': docs,
+                'portfolio_ids': [f'work-{i}-0'] + (['portfolio-research-agent'] if i == 0 else []),
+                'withdrawn': False,
+                'student_chosen': True,
+                'employer_chosen': employer_chosen,
+                'answers': answers,
+                'answers_job_version': 1,
+                'answer_questions': qlist,
+                'audio_ids': audio_ids,
+                'sandbox_telemetry': telemetry,
+                'review': review,
+                'stage': stage,
+                'submitted': stamp if answers else '',
+            }, app_id)
+
+            # 为面试中与意向阶段的记录建立真实有效的邀约和意向实体，彻底消除“图表有数据但列表为0”的断点
+            if stage == 'interview':
+                room_id = f'demo-human-room-{app_id}'
+                inv_id = f'demo-inv-{app_id}'
+                store.save('interview', sid, {
+                    'mode': 'human',
+                    'application_id': app_id,
+                    'invitation_id': inv_id,
+                    'questions': qlist,
+                    'job_version': 1,
+                    'messages': [{'role': 'assistant', 'text': f'{user_name} 同学，欢迎进入 {JOB_SPECS[int(job_id.split("-")[-1])]["title"]} 真人面试室，双方可结合沙盘回放开展终面追问。'}],
+                    'signals': [],
+                    'consent': True,
+                    'completed': False,
+                }, room_id)
+                store.save('recruiting_invitation', main['employer'], {
+                    'starts_at': future_start,
+                    'timezone': 'Asia/Shanghai',
+                    'duration_minutes': 30,
+                    'instructions': '结合已提交的三阶沙盘表现展开 15 分钟业务细节终面。',
+                    'application_id': app_id,
+                    'job_id': job_id,
+                    'student_id': sid,
+                    'employer_id': main['employer'],
+                    'status': 'confirmed',
+                    'waiting_for': None,
+                    'interview_id': room_id,
+                    'history': [{'at': stamp, 'actor': main['employer'], 'action': 'sent', 'note': '已确认终面排期'}],
+                }, inv_id)
+            elif stage == 'offer':
+                # status='sent' 保留在待学生确认列表，不占 accepted/hired 既定预算承诺，完全兼容 allocation 预算验证
+                store.save('recruiting_offer', main['employer'], {
+                    'message': f'拟发送 {JOB_SPECS[int(job_id.split("-")[-1])]["title"]} 正式录用意向，欢迎进入后续培养协同。',
+                    'application_id': app_id,
+                    'job_id': job_id,
+                    'student_id': sid,
+                    'employer_id': main['employer'],
+                    'status': 'sent',
+                    'job_version': 1,
+                    'resource_commitment': {
+                        'salary': JOB_SPECS[int(job_id.split('-')[-1])]['salary_max'],
+                        'training': 2000,
+                        'mentor': 12,
+                    },
+                    'history': [{'at': stamp, 'actor': main['employer'], 'action': 'sent', 'note': '通过三阶沙盘与复核后发出录用意向'}],
+                }, f'demo-offer-{app_id}')
+
     school = store.list('university_profile', main['university'])[0]
-    for document in store.list('document',main['university']):
-        previous=document['data']
-        name=previous['name'].replace('华辰财经大学','中央财经大学')
-        body='\n'.join(b['text'] for b in previous.get('blocks',[])).replace('华辰财经大学','中央财经大学')
+    for document in store.list('document', main['university']):
+        previous = document['data']
+        name = previous['name'].replace('华辰财经大学', '中央财经大学')
+        body = '\n'.join(b['text'] for b in previous.get('blocks', [])).replace('华辰财经大学', '中央财经大学')
         if name.endswith('.json'):
-            data=extract(name+'.txt',body.encode());data['name']=name
-        else:data=extract(name,body.encode())
-        store.save('document',main['university'],data,document['id'])
-        (store.root/'files'/document['id']).write_text(body,encoding='utf-8')
+            data = extract(name + '.txt', body.encode())
+            data['name'] = name
+        else:
+            data = extract(name, body.encode())
+        store.save('document', main['university'], data, document['id'])
+        (store.root / 'files' / document['id']).write_text(body, encoding='utf-8')
     program = school['data']['program']
     courses = []
     for i, c in enumerate(program['courses']):
-        tags = [SKILLS[i % len(SKILLS)], SKILLS[(i+1) % len(SKILLS)]]
+        tags = [SKILLS[i % len(SKILLS)], SKILLS[(i + 1) % len(SKILLS)]]
         courses.append({'code': c['id'], 'name': c['name'], 'credits': c['credits'], 'hours': c['hours'], 'skills': tags})
     store.save('university_profile', main['university'], school['data'], school['id'])
-    store.save('university_course_catalog', main['university'], {'courses': courses, 'sources': [{'name':'中央财经大学课程目录.csv','kind':'courses','imported_at':stamp}]}, 'demo-courses')
-    seed_plans(store,main,school['data'])
-    import hashlib
-    for item in profiles:
-        sid=item['owner']
-        ident='conversation-'+hashlib.sha256((main['employer']+':'+sid).encode()).hexdigest()
-        store.save('conversation',main['employer'],{'participants':[main['employer'],sid]},ident)
-        store.save('direct_message',ident,{'sender':main['employer'],'text':'你好，我们看过你的项目经历，希望进一步交流智能体产品岗位。'})
-        store.save('direct_message',ident,{'sender':sid,'text':'感谢关注，我可以介绍AI视频工作流和投研助手项目的设计过程。'})
-        if sid==main['student']:
-            favorite='candidate-star-'+hashlib.sha256((main['employer']+':'+sid).encode()).hexdigest()
-            store.save('candidate_favorite',main['employer'],{'student_id':sid},favorite)
-    # 仅复制公开比赛资料的白名单聚合；不复制正式账号、学生资料、文件或会话。
+    store.save('university_course_catalog', main['university'], {
+        'courses': courses,
+        'sources': [{'name': '中央财经大学课程目录.csv', 'kind': 'courses', 'imported_at': stamp}]
+    }, 'demo-courses')
+    seed_plans(store, main, school['data'])
+
+    for i, item in enumerate(profiles):
+        sid = item['owner']
+        ident = 'conversation-' + hashlib.sha256((main['employer'] + ':' + sid).encode()).hexdigest()
+        store.save('conversation', main['employer'], {'participants': [main['employer'], sid]}, ident)
+        store.save('direct_message', ident, {
+            'sender': main['employer'],
+            'text': f"你好，我们已查看你在 {JOB_SPECS[i % 5]['title']} 岗位提交的经历和作品，欢迎参与本轮微实训交流。"
+        })
+        store.save('direct_message', ident, {
+            'sender': sid,
+            'text': STUDENT_MESSAGES[i % len(STUDENT_MESSAGES)]
+        })
+        if sid == main['student']:
+            favorite = 'candidate-star-' + hashlib.sha256((main['employer'] + ':' + sid).encode()).hexdigest()
+            store.save('candidate_favorite', main['employer'], {'student_id': sid}, favorite)
+
     from backend.reference_data import import_reference
     import_reference(store)
-    store.save('demo_manifest', 'system', {'version': 1, 'origin': 'synthetic_authored', 'main': main}, 'demo-manifest')
+    store.save('demo_manifest', 'system', {'version': 2, 'origin': 'synthetic_authored', 'main': main}, 'demo-manifest')
     return main
 
 
@@ -161,50 +653,66 @@ def seed_plans(store, main, school):
     from backend.competition_schemas import DecisionCase
     from backend.decision import run_decision
     from backend.governance import clean_records
-    import hashlib
-    gaps={'Python':1.2,'产品设计':1,'数据分析':.8}
-    weights={k:1 for k in gaps}
-    courses=[{'id':'practice-'+str(i),'name':name,'cost':cost,'credits':2,'teacher_hours':24,
-              'lab_hours':12,'study_hours':32,'months':2,'gains':{k:(.7 if j==i else .2) for j,k in enumerate(gaps)}}
-             for i,(name,cost) in enumerate([('智能体产品实训',1200),('AI视频工作流实践',1500),('金融数据分析专题',1000)])]
-    for owner in [main['student'],main['university']]:
-        limits={'cost':5000,'credits':8,'teacher_hours':100,'lab_hours':60,'study_hours':120,'months':4}
-        own_courses=[dict(c) for c in courses]
-        if owner==main['student']:
-            profile=store.list('profile',owner)[0]['data']
-            limits.update(cost=profile['resources']['budget'],study_hours=profile['resources']['study_hours'],months=profile['resources']['months'],credits=0,teacher_hours=0,lab_hours=0)
-            for course in own_courses:course.update(credits=0,teacher_hours=0,lab_hours=0)
-        result=optimize_courses(gaps,weights,own_courses,limits)
-        store.save('learning_plan' if owner==main['student'] else 'optimization',owner,{'input':{'gaps':gaps,'weights':weights,'courses':own_courses,'limits':limits},'result':result},'plan-'+owner)
-    source={'title':'校企岗位与课程协同研究','url':'','reference':'校企实践项目岗位与课程方案','collected_at':now()[:10],
-            'method':'internal_aggregate','license_basis':'当前空间内编写的岗位与课程方案，仅用于流程体验',
-            'research_permitted':True,'contains_personal_data':False,'redaction_reviewed':True,
-            'split':'development','scope':'当前空间内校企合作培养方案的情景测算',
-            'declaration':'岗位与培养过程的情景输入，由操作人确认后用于测算','origin':'synthetic_authored'}
-    store.save('research_source',main['university'],source,'demo-research-source')
-    categories=[d['job_category'] for d in school['program']['directions']]
-    recruitment=[{'record_id':'rec-'+str(i),'title':cat,'industry':'金融科技','category':cat,'region':'北京',
-                  'month':now()[:7],'salary_min':8000,'salary_max':15000,'verified_headcount':30,
-                  'headcount_evidence':'当前情景设定的校企合作年度计划名额',
-                  'skills':[{'name':skill,'level':4,'weight':1} for skill in SKILLS]} for i,cat in enumerate(categories)]
-    employment=[{'program_code':school['program']['code'],'year':2025,'graduates':90,'employed':78,
-                 'related_employed':63,'average_salary':8500,'salary_sample':60}]
-    provenance=[]
-    for ident,kind,records in [('demo-recruitment','recruitment',recruitment),('demo-employment','employment',employment)]:
-        records,processing=clean_records(kind,records)
-        digest=hashlib.sha256(encode(records).encode()).hexdigest()
-        data={'source_id':'demo-research-source','kind':kind,'records':records,'split':'development',
-              'processing':processing,'sha256':digest,'original_sha256':digest,'source_snapshot':source,
-              'immutable':True,'record_fingerprints':[]}
-        store.save('research_dataset',main['university'],data,ident)
-        provenance.append({'dataset_id':ident,'sha256':digest,'source':source,'processing':processing})
-    case=DecisionCase(title='经济与金融科技专业培养方案协同优化',recruitment_id='demo-recruitment',employment_id='demo-employment',
-                      program=school['program'],actions=school['actions'],admissions={'min_seats':60,'max_seats':120},
-                      scenarios=[{'name':name,'demand_growth':growth,'salary_growth':growth,'skill_gain_factor':factor,'probability':prob}
-                                 for name,growth,factor,prob in [('乐观',.05,1.1,.2),('基准',0,1,.6),('悲观',-.05,.7,.2)]],
-                      assumptions='课程能力增益及年度合作计划为情景假设，实施后按课程考核和毕业跟踪更新。',
-                      market_scope_confirmed=True,annual_demand_confirmed=True,skill_employment_elasticity=.2).model_dump()
-    store.save('decision_case',main['university'],case,'demo-decision-case')
-    result=run_decision(case,recruitment,employment)
-    store.save('decision_run',main['university'],{'case_id':'demo-decision-case','case':case,'result':result,
-               'provenance':provenance,'policy_use':'按课程考核与招聘计划进行情景测算'},'demo-decision-run')
+
+    gaps = {'Python': 1.2, '产品设计': 1, '数据分析': .8}
+    weights = {k: 1 for k in gaps}
+    courses = [
+        {'id': 'practice-' + str(i), 'name': name, 'cost': cost, 'credits': 2, 'teacher_hours': 24,
+         'lab_hours': 12, 'study_hours': 32, 'months': 2, 'gains': {k: (.7 if j == i else .2) for j, k in enumerate(gaps)}}
+        for i, (name, cost) in enumerate([('智能体产品实训', 1200), ('AI视频工作流实践', 1500), ('金融数据分析专题', 1000)])
+    ]
+    for owner in [main['student'], main['university']]:
+        limits = {'cost': 5000, 'credits': 8, 'teacher_hours': 100, 'lab_hours': 60, 'study_hours': 120, 'months': 4}
+        own_courses = [dict(c) for c in courses]
+        if owner == main['student']:
+            profile = store.list('profile', owner)[0]['data']
+            limits.update(cost=profile['resources']['budget'], study_hours=profile['resources']['study_hours'], months=profile['resources']['months'], credits=0, teacher_hours=0, lab_hours=0)
+            for course in own_courses:
+                course.update(credits=0, teacher_hours=0, lab_hours=0)
+        result = optimize_courses(gaps, weights, own_courses, limits)
+        store.save('learning_plan' if owner == main['student'] else 'optimization', owner,
+                   {'input': {'gaps': gaps, 'weights': weights, 'courses': own_courses, 'limits': limits}, 'result': result}, 'plan-' + owner)
+
+    source = {
+        'title': '校企岗位与课程协同研究', 'url': '', 'reference': '校企实践项目岗位与课程方案', 'collected_at': now()[:10],
+        'method': 'internal_aggregate', 'license_basis': '当前空间内编写的岗位与课程方案，仅用于流程体验',
+        'research_permitted': True, 'contains_personal_data': False, 'redaction_reviewed': True,
+        'split': 'development', 'scope': '当前空间内校企合作培养方案的情景测算',
+        'declaration': '岗位与培养过程的情景输入，由操作人确认后用于测算', 'origin': 'synthetic_authored'
+    }
+    store.save('research_source', main['university'], source, 'demo-research-source')
+    categories = [d['job_category'] for d in school['program']['directions']]
+    recruitment = [
+        {'record_id': 'rec-' + str(i), 'title': cat, 'industry': '金融科技', 'category': cat, 'region': '北京',
+         'month': now()[:7], 'salary_min': 8000, 'salary_max': 15000, 'verified_headcount': 30,
+         'headcount_evidence': '当前情景设定的校企合作年度计划名额',
+         'skills': [{'name': skill, 'level': 4, 'weight': 1} for skill in SKILLS]}
+        for i, cat in enumerate(categories)
+    ]
+    employment = [{'program_code': school['program']['code'], 'year': 2025, 'graduates': 90, 'employed': 78,
+                   'related_employed': 63, 'average_salary': 8500, 'salary_sample': 60}]
+    provenance = []
+    for ident, kind, records in [('demo-recruitment', 'recruitment', recruitment), ('demo-employment', 'employment', employment)]:
+        records, processing = clean_records(kind, records)
+        digest = hashlib.sha256(encode(records).encode()).hexdigest()
+        data = {
+            'source_id': 'demo-research-source', 'kind': kind, 'records': records, 'split': 'development',
+            'processing': processing, 'sha256': digest, 'original_sha256': digest, 'source_snapshot': source,
+            'immutable': True, 'record_fingerprints': []
+        }
+        store.save('research_dataset', main['university'], data, ident)
+        provenance.append({'dataset_id': ident, 'sha256': digest, 'source': source, 'processing': processing})
+    case = DecisionCase(
+        title='经济与金融科技专业培养方案协同优化', recruitment_id='demo-recruitment', employment_id='demo-employment',
+        program=school['program'], actions=school['actions'], admissions={'min_seats': 60, 'max_seats': 120},
+        scenarios=[{'name': name, 'demand_growth': growth, 'salary_growth': growth, 'skill_gain_factor': factor, 'probability': prob}
+                   for name, growth, factor, prob in [('乐观', .05, 1.1, .2), ('基准', 0, 1, .6), ('悲观', -.05, .7, .2)]],
+        assumptions='课程能力增益及年度合作计划为情景假设，实施后按课程考核和毕业跟踪更新。',
+        market_scope_confirmed=True, annual_demand_confirmed=True, skill_employment_elasticity=.2
+    ).model_dump()
+    store.save('decision_case', main['university'], case, 'demo-decision-case')
+    result = run_decision(case, recruitment, employment)
+    store.save('decision_run', main['university'], {
+        'case_id': 'demo-decision-case', 'case': case, 'result': result,
+        'provenance': provenance, 'policy_use': '按课程考核与招聘计划进行情景测算'
+    }, 'demo-decision-run')

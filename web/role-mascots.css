@@ -10,9 +10,9 @@
 .mascot-entry-art .mascot-student{--mascot-sheet:url('/assets/mascots/student-entry.webp')}
 .mascot-entry-art .mascot-employer{--mascot-sheet:url('/assets/mascots/employer-entry.webp')}
 .mascot-entry-art .mascot-university{--mascot-sheet:url('/assets/mascots/university-entry.webp')}
-#agent-toggle.mascot-entry{width:92px;height:108px;right:20px;bottom:18px;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;padding:0;isolation:isolate}
-.mascot-entry-art{position:absolute;inset:0 0 16px;filter:drop-shadow(0 6px 5px #244b4533);animation:mascot-breathe 3.8s ease-in-out infinite;transition:filter .2s}
-.mascot-entry-label{position:absolute;left:21px;right:21px;bottom:0;border:1px solid #c1ab6a9c;border-radius:20px;background:#f8fbedee;color:#355b51;font-size:10px;line-height:21px;letter-spacing:1px;box-shadow:0 3px 9px #294b4a12}
+#agent-toggle.mascot-entry{width:78px;height:94px;right:18px;bottom:14px;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;padding:0;isolation:isolate;z-index:25}
+.mascot-entry-art{position:absolute;inset:0 0 16px;filter:drop-shadow(0 6px 5px #244b4533);animation:mascot-breathe 3.8s ease-in-out infinite;transition:filter .2s;pointer-events:none}
+.mascot-entry-label{position:absolute;left:15px;right:15px;bottom:0;border:1px solid #c1ab6a9c;border-radius:20px;background:#f8fbedee;color:#355b51;font-size:10px;line-height:20px;letter-spacing:1px;box-shadow:0 3px 9px #294b4a12;pointer-events:none}
 #agent-toggle.mascot-entry:hover .mascot-entry-art{filter:drop-shadow(0 8px 7px #244b4555);animation-duration:1.8s}
 #agent-toggle.mascot-entry:focus-visible{outline:2px solid #398678;outline-offset:4px;border-radius:20px}
 

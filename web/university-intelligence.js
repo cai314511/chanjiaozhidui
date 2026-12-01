@@ -1,4 +1,4 @@
-import {state,api,e,fmt,heading,button,empty,on} from './core.js';
+import {state,api,post,e,fmt,heading,button,empty,on,dialog,toast} from './core.js';
 
 const palette=['#247b69','#bd9c49','#71af9d','#d4c48f','#436d79','#a6c8ba'];
 let selected={track:'',city:''},prepared=null,active=null,pageSequence=0,libraryPromise=null;
@@ -40,7 +40,7 @@ function content(data){
  <div class="intel-metrics">${[['历史招聘公告',s.historical_postings,'按观察期统计'],[state.demo?'演示空间岗位':'站内招聘岗位',s.live_postings,'当前开放投递'],['相关企业',s.companies,'所选范围内企业'],[state.demo?'演示学生样本':'本校学生样本',s.student_count,data.student_suppressed?'小样本已隐藏':'已纳入本次分析']].map(([label,value,note])=>`<article><span>${label}</span><strong>${valueLabel(value)}</strong><small>${note}</small></article>`).join('')}</div>
  <div class="intel-basis"><span>历史观察期：${e(data.history_period||'尚无可用历史样本')}</span><span>已读取 ${fmt(meta.scanned_rows||0)} 条原始记录</span><span>当前筛选：${e(selected.track||'全部赛道')} · ${e(selected.city||'全部城市')}</span></div>
  <div class="intel-grid">${chartPanel('trend','需求沿时间的变化','按原始发布日期的月份汇总；点击图例或拖动缩放查看观察期。',true)}${chartPanel('sectors','产业需求的结构','赛道关联公告条数；点击柱形可联动筛选全页。')}${chartPanel('skills','企业正在寻找什么能力','历史公告与平台岗位分别计数，比较技能提及频次。')}${chartPanel('radar','能力目标与本校证据','使用0—5级的真实岗位目标与本校学生能力均值；仅展示达到样本要求的维度。')}${chartPanel('coverage','从技能需求连接课程','课程中已明确映射到该技能的课程数量；缺少映射不计为零。')}${chartPanel('network','产业与技能的需求网络','连线表示历史公告中的赛道—技能同现次数，可拖动节点及滚轮缩放。',true)}${chartPanel('goals','本校学生正在走向哪里','仅显示达到最小样本要求的职业目标分组。',true)}</div>
- <section class="intel-panel intel-next"><div><span class="intel-kicker">从观察到培养行动</span><h3>把课程依据接入，再比较调整方案</h3><p>用本校课程与技能映射核对覆盖关系，结合明确的教学资源和岗位目标制定方案。</p></div><div class="inline">${button('导入本校课程','university-import','courses','primary')}${button('本校课程库','university-course-library')}${button('培养方案优化','route','curriculum')}${button('专业调整决策','route','decision')}</div></section>
+ <section class="intel-panel intel-next"><div><span class="intel-kicker">从观察到培养与三端联动</span><h3>学籍可信背书 · 沙盘反馈 · 培养方案优化</h3><p>一键为本校绑定学生提供学籍与课程认证（打通企业免重复核验），并查看企业三阶沙盘反馈的真实能力短板。</p></div><div class="inline">${button('本校学籍可信认证','university-verify-students','','gold-btn')}${button('企业沙盘丢分反馈','university-sandbox-feedback-view')}${button('导入本校课程','university-import','courses','primary')}${button('本校课程库','university-course-library')}${button('培养方案优化','route','curriculum')}${button('专业调整决策','route','decision')}</div></section>
  <details class="intel-method"><summary>数据来源</summary>${(meta.sources||[]).map(source=>`<p>${e(source.name)} · ${fmt(source.scanned_rows||0)} 条原始记录</p>`).join('')}</details>`;
 }
 function formatTime(value){if(!value)return '尚未生成';const date=new Date(value);return Number.isNaN(date.getTime())?String(value):date.toLocaleString('zh-CN',{hour12:false});}
@@ -114,3 +114,18 @@ export async function bindUniversityIntelligence(){
  schedule(controller);
 }
 on('university-intel-refresh',()=>active&&refresh(active));
+on('university-verify-students',async()=>{
+ const list=await api('/university/verifications');
+ const body=list.length?list.map(st=>`<div class="document"><div><h4>${e(st.name)} · ${e(st.major||'专业待补充')}</h4><small>${e(st.degree||'学历待补')} · 毕业 ${e(st.graduation_month||'待定')} · ${e(st.academic_status||'状态待定')}</small></div>${st.school_verified?`<span class="tag green">教务已认证</span><button class="btn small" data-action="toggle-school-verify" data-id="${e(st.student_id)}" data-next="0">撤销</button>`:`<button class="btn small primary" data-action="toggle-school-verify" data-id="${e(st.student_id)}" data-next="1">一键背书认证</button>`}</div>`).join(''):empty('暂无绑定本校入校码的学生','学生在画像填写本校入校码后即可在此核验认证。');
+ dialog('本校学生学籍与课程可信认证',`<p class="hint">高校认证通过后，企业端将自动免除重复的人工学籍核验，直接采信学生学历、专业与毕业年份条件。</p><div id="univ-verify-list">${body}</div>`);
+});
+on('toggle-school-verify',async el=>{
+ await post('/university/verifications/'+encodeURIComponent(el.dataset.id),{verified:el.dataset.next==='1'});
+ toast(el.dataset.next==='1'?'已完成本校可信认证，企业端同步免检放行':'已撤回认证状态');
+ document.querySelector('[data-action=university-verify-students]')?.click();
+});
+on('university-sandbox-feedback-view',async()=>{
+ const fb=await api('/university/sandbox-feedback');
+ if(fb.suppressed){dialog('企业三阶沙盘反馈',empty('样本保护中',fb.message));return;}
+ dialog('企业三阶沙盘聚合丢分反馈',`<p class="hint">统计本校学生在企业沙盘实训中的已复核得分均值与岗位目标差值（覆盖 ${fmt(fb.sample_applications)} 份实训投递）：</p><div class="table-wrap"><table><thead><tr><th>能力维度</th><th>实测均值</th><th>岗位目标</th><th>差值缺口</th><th>样本量</th></tr></thead><tbody>${(fb.skills||[]).map(s=>`<tr><td>${e(s.skill)}</td><td>${fmt(s.avg_level)}</td><td>${fmt(s.target_level)}</td><td><span class="tag ${s.gap>0?'red':'green'}">${fmt(s.gap)}</span></td><td>${fmt(s.samples)}</td></tr>`).join('')}</tbody></table></div>${(fb.top_issues||[]).length?`<h4>高频薄弱点</h4><ul>${fb.top_issues.map(x=>`<li>${e(x.label)}（${fmt(x.count)} 人次）</li>`).join('')}</ul>`:''}<div class="form-actions">${button('前往培养方案优化导入短板','route','curriculum','primary')}</div>`);
+});

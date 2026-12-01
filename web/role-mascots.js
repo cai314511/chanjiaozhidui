@@ -15,11 +15,14 @@ function sample(pool){return pool[Math.floor(Math.random()*pool.length)];}
 
 function load(role,entry){
  const path=`/assets/mascots/${role}${entry?'-entry.webp':'.png'}`;
- if(!images.has(path))images.set(path,new Promise(resolve=>{
-  const image=new Image();
-  image.src=path;
-  image.decode().then(()=>resolve(true),()=>resolve(false));
- }));
+ if(!images.has(path)){
+  const promise=new Promise(resolve=>{
+   const image=new Image();
+   image.src=path;
+   image.decode().then(()=>resolve(true),()=>{images.delete(path);resolve(false);});
+  });
+  images.set(path,promise);
+ }
  return images.get(path);
 }
 

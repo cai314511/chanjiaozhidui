@@ -3,12 +3,17 @@ import {e,navigate,on} from './core.js';
 let capsule,lastTop=0,pointFrame;
 const fine=matchMedia('(hover:hover) and (pointer:fine)'),reduced=matchMedia('(prefers-reduced-motion:reduce)');
 export function updateGlass(){
- const nav=document.querySelector('.nav'),active=nav?.querySelector('button.active');if(!nav||!active)return;
+ const nav=document.querySelector('.nav');if(!nav)return;
  capsule=nav.querySelector('.nav-capsule');
  if(!capsule){capsule=document.createElement('span');capsule.className='nav-capsule';capsule.ariaHidden='true';nav.prepend(capsule);}
- const top=active.offsetTop;capsule.style.height=active.offsetHeight+'px';capsule.style.transform=`translateY(${top}px)`;
- if(!reduced.matches)capsule.animate([{transform:`translateY(${lastTop}px)`},{transform:`translateY(${top}px)`}],{duration:360,easing:'cubic-bezier(.2,.75,.2,1)'});
- lastTop=top;
+ const active=nav.querySelector('button.active');
+ if(!active){capsule.hidden=true;}
+ else{
+  capsule.hidden=false;
+  const top=active.offsetTop;capsule.style.height=active.offsetHeight+'px';capsule.style.transform=`translateY(${top}px)`;
+  if(!reduced.matches&&lastTop!==top)capsule.animate([{transform:`translateY(${lastTop}px)`},{transform:`translateY(${top}px)`}],{duration:280,easing:'cubic-bezier(.2,.75,.2,1)'});
+  lastTop=top;
+ }
  document.querySelectorAll('#page-content .panel,#page-content .card,#page-content .metric,#page-content .job-card').forEach(el=>el.classList.add('liquid-card'));
 }
 document.addEventListener('pointermove',event=>{

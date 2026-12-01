@@ -7,6 +7,13 @@ export const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&a
 export const num = value => Number(value || 0);
 export const fmt = value => Number(value ?? 0).toLocaleString('zh-CN',{maximumFractionDigits:1});
 export const money = value => '¥'+fmt(value);
+export function shortTime(value){
+ if(!value)return '—';
+ const d=new Date(value);
+ if(Number.isNaN(d.getTime()))return String(value).slice(0,16).replace('T',' ');
+ const pad=n=>String(n).padStart(2,'0');
+ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 export function clientId(){
  return Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
